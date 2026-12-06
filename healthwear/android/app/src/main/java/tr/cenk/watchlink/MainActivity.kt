@@ -28,6 +28,8 @@ class MainActivity : Activity(), WatchClient.Listener {
     private lateinit var status: TextView
     private lateinit var info: TextView
     private lateinit var heart: TextView
+    private lateinit var bp: TextView
+    private val dateFmt = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault())
     private lateinit var log: TextView
     private lateinit var logScroll: ScrollView
     private val actionButtons = mutableListOf<Button>()
@@ -107,6 +109,8 @@ class MainActivity : Activity(), WatchClient.Listener {
         root.addView(status)
         root.addView(info)
         root.addView(heart)
+        bp = TextView(this).apply { textSize = 16f; text = "Tansiyon: —" }
+        root.addView(bp)
 
         fun row(vararg buttons: Pair<String, () -> Unit>, needsReady: Boolean) =
             LinearLayout(this).apply {
@@ -128,6 +132,15 @@ class MainActivity : Activity(), WatchClient.Listener {
             "Saati bul" to { client.send(YcProtocol.findDevice(), "Saati bul") },
             "Saati ayarla" to { client.send(YcProtocol.setTime(), "Saat ayarı") },
             "Cihaz bilgisi" to { client.send(YcProtocol.deviceInfo(), "Cihaz bilgisi") },
+            needsReady = true,
+        )
+        row(
+            "Tansiyon ölç" to {
+                bp.text = "Tansiyon: ölçülüyor… (kolunuzu kalp hizasında, hareketsiz tutun)"
+                client.send(YcProtocol.startMeasurement(true), "Tansiyon ölçümü başlat")
+            },
+            "Durdur" to { client.send(YcProtocol.startMeasurement(false), "Ölçümü durdur") },
+            "Tansiyon geçmişi" to { client.requestBloodPressureHistory() },
             needsReady = true,
         )
         row(
@@ -173,7 +186,20 @@ class MainActivity : Activity(), WatchClient.Listener {
             is YcProtocol.Packet.Error ->
                 onLog("Saat hatası 0x%04X: %s".format(packet.dataType, packet.meaning))
             is YcProtocol.Packet.Invalid -> onLog("Geçersiz paket: ${packet.reason}")
-            is YcProtocol.Packet.Ack -> Unit
+            is YcProtocol.Packet.MeasureResult ->
+                if (packet.result != 1) bp.text = "Tansiyon: ölçüm ${packet.meaning}"
+            else -> Unit
+        }
+    }
+
+    override fun onBloodPressure(records: List<YcProtocol.BpRecord>) {
+        if (records.isEmpty()) { bp.text = "Tansiyon: kayıt yok"; return }
+        val sorted = records.sortedBy { it.timeMillis }
+        val last = sorted.last()
+        bp.text = "Tansiyon: ${last.systolic}/${last.diastolic}  nabız ${last.heartRate}  (${dateFmt.format(Date(last.timeMillis))})"
+        onLog("Tansiyon geçmişi (${records.size} kayıt):")
+        sorted.takeLast(20).forEach {
+            onLog("  ${dateFmt.format(Date(it.timeMillis))}  ${it.systolic}/${it.diastolic}  nabız ${it.heartRate}  [pompa=${it.inflated}]")
         }
     }
 

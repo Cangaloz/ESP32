@@ -125,3 +125,20 @@ CRC16 hesaplanan 0xC871 = gelen `71 C8`. Doğrulandı.
 | Tansiyon algoritması | 9.73 |
 | Kan şekeri algoritması | 0.1 |
 | Dokunmatik / UI / donanım tipi | 0 / 0 / 0 |
+
+## 5. Tansiyon (hava pompalı manşon) — koddan çıkarıldı, cihazda henüz test edilmedi
+Ürün: Spovan Electro Pro 2 (hava pompası + çıkarılabilir TPU hava yastığı).
+
+| Adım | Yön | dataType | Payload |
+|---|---|---|---|
+| Ölçümü başlat / durdur | uygulama → saat | 0x032F | `[1/0, 1]` (tür 1 = tansiyon) |
+| Ölçüm sonucu | saat → uygulama | 0x040E | `[tür, sonuç]` 1=başarılı 2=başarısız diğer=iptal |
+| Sonuç onayı | uygulama → saat | 0x040E | `[0]` |
+| Geçmiş isteği | uygulama → saat | 0x0508 | boş |
+| Geçmiş başlığı | saat → uygulama | 0x0508 | payload > 9 bayt ise veri var: `[kayıt LE16][paket LE32][bayt LE32]` |
+| Veri blokları | saat → uygulama | 0x0517 | ardışık eklenir |
+| Bitiş | saat → uygulama | 0x0580 | `[paket LE16][bayt LE16][CRC16 LE16]` (CRC birleşik veri üzerinden) |
+| Bitiş onayı | uygulama → saat | 0x0580 | `[0]` tamam, `[4]` CRC hatası |
+
+Kayıt (8 bayt): `[zaman LE32: 2000-01-01'den yerel saniye][pompa][sistolik][diastolik][nabız]`
+Kaynak: `BloodPressureMeasureActivity`, `YCBTClientImpl.packetDevControlHandle / packetHealthHandle`, `DataUnpack.unpackHealthData` case 8.

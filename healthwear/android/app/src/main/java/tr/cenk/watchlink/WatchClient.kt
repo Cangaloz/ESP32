@@ -28,6 +28,7 @@ class WatchClient(private val context: Context, private val listener: Listener) 
         fun onLog(text: String)
         fun onPacket(packet: YcProtocol.Packet)
         fun onHeartRate(bpm: Int)
+        fun onBloodPressure(records: List<YcProtocol.BpRecord>)
         fun onReady()
     }
 
@@ -37,6 +38,7 @@ class WatchClient(private val context: Context, private val listener: Listener) 
     private var busy = false
     var isReady = false
         private set
+    private val history = YcProtocol.HistoryAssembler()
 
     fun connect(device: BluetoothDevice) {
         disconnect()
@@ -147,11 +149,46 @@ class WatchClient(private val context: Context, private val listener: Listener) 
             YcProtocol.CHAR_CMD, YcProtocol.CHAR_IND -> {
                 log("← ${YcProtocol.hex(value)}")
                 val p = YcProtocol.parse(value)
+                handleProtocol(p)
                 ui { listener.onPacket(p) }
             }
             else -> log("← $uuid: ${YcProtocol.hex(value)}")
         }
     }
+
+    /** Saatin beklediği onaylar ve çok paketli geçmiş aktarımı. */
+    private fun handleProtocol(p: YcProtocol.Packet) {
+        when (p) {
+            is YcProtocol.Packet.MeasureResult -> {
+                send(YcProtocol.ack(YcProtocol.TYPE_MEASURE_RESULT), "Ölçüm sonucu onayı")
+                log("Ölçüm bitti: ${p.meaning}")
+                if (p.type == YcProtocol.MEASURE_BLOOD_PRESSURE && p.result == 1) requestBloodPressureHistory()
+            }
+            is YcProtocol.Packet.HistoryHeader -> {
+                history.reset()
+                if (!p.hasData) {
+                    log("Tansiyon geçmişi boş")
+                    ui { listener.onBloodPressure(emptyList()) }
+                } else log("Tansiyon geçmişi: ${p.records} kayıt geliyor")
+            }
+            is YcProtocol.Packet.HistoryData -> history.add(p.payload)
+            is YcProtocol.Packet.HistoryEnd -> {
+                val data = history.finish(p)
+                if (data == null) {
+                    send(YcProtocol.ack(YcProtocol.TYPE_HISTORY_END, 4), "Geçmiş hatalı (CRC)")
+                } else {
+                    send(YcProtocol.ack(YcProtocol.TYPE_HISTORY_END, 0), "Geçmiş alındı onayı")
+                    val tz = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong()
+                    val recs = YcProtocol.parseBpRecords(data, tz)
+                    ui { listener.onBloodPressure(recs) }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun requestBloodPressureHistory() =
+        send(YcProtocol.requestBloodPressureHistory(), "Tansiyon geçmişi isteği")
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {

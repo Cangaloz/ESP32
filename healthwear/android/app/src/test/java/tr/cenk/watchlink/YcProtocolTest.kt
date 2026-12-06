@@ -63,4 +63,59 @@ class YcProtocolTest {
         assertEquals(72, YcProtocol.parseHeartRate(bytes("00 48")))
         assertEquals(300, YcProtocol.parseHeartRate(bytes("01 2C 01")))
     }
+
+    @Test
+    fun startMeasurementFrames() {
+        val start = YcProtocol.startMeasurement(true)
+        assertEquals("03 2F 08 00 01 01", YcProtocol.hex(start.copyOfRange(0, 6)))
+        assertEquals(YcProtocol.crc16(start, 6), (start[6].toInt() and 0xFF) or ((start[7].toInt() and 0xFF) shl 8))
+        assertEquals(0, YcProtocol.startMeasurement(false)[4].toInt())
+    }
+
+    @Test
+    fun parsesMeasureResult() {
+        val p = YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_MEASURE_RESULT, byteArrayOf(1, 1)))
+        assertEquals(YcProtocol.Packet.MeasureResult(1, 1), p)
+    }
+
+    /** Sentetik kayıt: 2026-12-06 15:40:00 yerel, UTC+3. */
+    @Test
+    fun assemblesAndParsesBloodPressureHistory() {
+        val tz = 3 * 3600_000L
+        val localSecs = 1796571600L + 3 * 3600 - 946684800L // 2026-12-06 15:40 UTC+3 -> yerel saniye (2000'den)
+        val rec = byteArrayOf(
+            localSecs.toByte(), (localSecs shr 8).toByte(), (localSecs shr 16).toByte(), (localSecs shr 24).toByte(),
+            1, 128.toByte(), 82, 71,
+        )
+        val asm = YcProtocol.HistoryAssembler()
+        val header = YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_HISTORY_BLOOD, ByteArray(10).also { it[0] = 1 }))
+        assertTrue((header as YcProtocol.Packet.HistoryHeader).hasData)
+        val data = YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_HISTORY_BLOOD_DATA, rec))
+        asm.add((data as YcProtocol.Packet.HistoryData).payload)
+        val crc = YcProtocol.crc16(rec)
+        val endFrame = YcProtocol.frame(
+            YcProtocol.TYPE_HISTORY_END,
+            byteArrayOf(1, 0, 8, 0, crc.toByte(), (crc shr 8).toByte()),
+        )
+        val joined = asm.finish(YcProtocol.parse(endFrame) as YcProtocol.Packet.HistoryEnd)!!
+        val r = YcProtocol.parseBpRecords(joined, tz).single()
+        assertEquals(128, r.systolic)
+        assertEquals(82, r.diastolic)
+        assertEquals(71, r.heartRate)
+        assertEquals(1, r.inflated)
+        assertEquals(1796571600L * 1000 - 0, r.timeMillis)
+    }
+
+    @Test
+    fun historyAssemblerRejectsBadCrc() {
+        val asm = YcProtocol.HistoryAssembler()
+        asm.add(byteArrayOf(1, 2, 3))
+        assertEquals(null, asm.finish(YcProtocol.Packet.HistoryEnd(1, 3, 0)))
+    }
+
+    @Test
+    fun emptyHistoryHeaderHasNoData() {
+        val p = YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_HISTORY_BLOOD, byteArrayOf(0)))
+        assertEquals(false, (p as YcProtocol.Packet.HistoryHeader).hasData)
+    }
 }
