@@ -45,13 +45,13 @@ SMS, arama ve rehber izinlerinin bir kısmı, gelen arama ve SMS'i saate bildiri
 |---|---|
 | Ana servis | `be940000-7333-be46-b7ae-689e71722bd5` |
 | Yazma (komut) | `be940001-...` |
-| Notify (yanıt) | `be940002-...` |
-| Yazma 2 (bazı tipler: 0x0A01, 0x0901) | `be940003-...` |
+| Yazma 2 (bazı tipler: 0x0A01, 0x0901) | `be940002-...` |
+| Yanıt (INDICATION) | `be940003-...` |
 | Alternatif: Nordic UART | `6e400001/2/3-b5a3-f393-e0a9-e50e24dcca9e` |
 | Alternatif: JieLi çipi | `0000ae00` / `ae01` (yazma) / `ae02` (notify) |
 | OTA | Nordic DFU `fe59`, Realtek `5265616C-...` |
 
-Saatin hangi çip ailesini kullandığı (YC native, Nordic UART ya da JieLi) bağlanınca servis listesinden anlaşılır.
+Cihazda (ELECTR…2, 07:36:00:01:6C:BF) görülen servisler: `be940000`, Nordic UART `6e400001`, `0xAE00` (JieLi), `0xFEE7`, standart **Heart Rate `0x180D`**. `be940000` var olduğu için SDK komutları `be940001`'e yazar ve `be940003`'ten indication bekler (`BleHelper` servis keşfi). Standart Heart Rate servisi sayesinde nabız, özel protokol gerekmeden okunabilir.
 
 ### Paket formatı (`YCBTClientImpl.sendData2Device`)
 ```
