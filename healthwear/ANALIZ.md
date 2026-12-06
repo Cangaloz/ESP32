@@ -166,3 +166,13 @@ Zaman alanları 2000-01-01'den yerel saniye (LE32).
 | ~~SpO2~~ | ~~0x051A~~ | | **Bu saatte yanıt yok** (cihaz testi). HealthWear de istemiyor; SpO2/ateş/solunum/HRV/şeker `0x0509` içinden alınır (`DataSyncUtils.syncData`) |
 
 Kaynak: `DataUnpack.unpackHealthData` case 2/4/6/8/26/30, `CMD.KEY_Health`.
+
+## 7. Bildirim iletimi (saatte doğrulandı)
+
+- `0x010A` bildirim ayarı: `[açık, maske1, maske2, maske3, 0 x7]`; maske HealthWear'in 21 karakterlik dizisi (0 arama, 1 SMS, 2..20 uygulamalar), MSB önce.
+- `0x0308` mesaj: `[tür, başlık UTF-8, 0, metin UTF-8, 0]`; saat `03 08 07 00 00 8D FF` (`{0}`) ile onaylar.
+  SMS = tür 1, WhatsApp tür 3 ile göründü.
+- Saatin yazı tipinde ş ğ ı İ ö yok; WatchLink tüm Türkçe harfleri düz harfe çevirir.
+- Daha önce "bilinmeyen" sanılan `02 0B ... 08 01 B0 00 18 00 1A 00` (ekran bilgisi) ve `03 08 07 00 00 8D FF`
+  paketleri, telefonda çalışan HealthWear'in bildirim iletiminin yanıtlarıymış (saatin yanıtları telefondaki tüm
+  BLE istemcilerine gider). HealthWear kaldırılınca telefondaki şarj bildirimlerinin saate gitmesi durdu.
