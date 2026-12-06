@@ -217,8 +217,8 @@ class YcProtocolTest {
 
     @Test
     fun turkishLettersBecomeAsciiForWatchFont() {
-        assertEquals("Sukru Gunes cig IIii OoCc", YcProtocol.watchText("Şükrü Güneş çiğ İIıi ÖöÇç"))
+        assertEquals("Sükrü Günes çig IIii OoÇç", YcProtocol.watchText("Şükrü Güneş çiğ İIıi ÖöÇç"))
         val f = YcProtocol.message(YcProtocol.MSG_SMS, "Ayşe", "Görüşürüz")
-        assertEquals("Ayse\u0000Gorusuruz\u0000", String(f, 5, f.size - 7, Charsets.UTF_8))
+        assertEquals("Ayse\u0000Gorüsürüz\u0000", String(f, 5, f.size - 7, Charsets.UTF_8))
     }
 }

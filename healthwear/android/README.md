@@ -31,5 +31,5 @@ HealthWear'ı durdurun (saat aynı anda tek uygulamaya bağlanır), WatchLink'i 
 
 ## v0.7.1
 - SMS ve WhatsApp iletimi saatte doğrulandı (uygulama bildirimleri tür 3 ile).
-- Saatin yazı tipinde Türkçe harfler yok: ş ğ ı İ ç ö ü saate ASCII karşılıklarıyla gönderilir.
+- Saatin yazı tipinde ş ğ ı İ ö yok: bunlar s g i I o olarak gönderilir (v0.7.2: ç ve ü olduğu gibi gider).
 - Bağlanınca özellik listesi (0x0201) okunup kayda yazılır; "Test bildirimi" düğmesi tür 3, 10, 20'yi dener.
