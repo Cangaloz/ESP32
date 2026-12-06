@@ -181,6 +181,10 @@ class MainActivity : Activity(), WatchClient.Listener {
         toggle("Uygulama bildirimlerini (push) saate ilet", { notify.apps }, { notify.apps = it }, true)
         toggle("Gelen arama uyarısını saate ilet", { notify.calls }, { notify.calls = it }, true)
         row(
+            "Test bildirimi" to { sendTestMessages() },
+            needsReady = true,
+        )
+        row(
             "Bluetooth sesli görüşme (sistem ayarı)" to { openBluetoothCallSettings() },
             needsReady = false,
         )
@@ -214,6 +218,15 @@ class MainActivity : Activity(), WatchClient.Listener {
     private fun pushNotifySetting() {
         if (!client.isReady) return
         client.send(YcProtocol.notifySetting(notify.calls, notify.sms, notify.apps), "Bildirim ayarı")
+    }
+
+    /** Saatin hangi türleri gösterdiğini görmek için: 3 sn arayla tür 3, 10 (WhatsApp), 20 (diğer). */
+    private fun sendTestMessages() {
+        listOf(YcProtocol.MSG_OTHER, 10, YcProtocol.MSG_GENERIC).forEachIndexed { i, t ->
+            logScroll.postDelayed({
+                if (client.isReady) client.send(YcProtocol.message(t, "Test tür $t", "WatchLink deneme mesajı"), "Test tür $t")
+            }, i * 3000L)
+        }
     }
 
     private fun askNotificationAccess() {

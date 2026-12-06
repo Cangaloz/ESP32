@@ -53,24 +53,30 @@ class NotifyForwarder : NotificationListenerService() {
         val type = when {
             isCall -> if (prefs.calls) YcProtocol.MSG_CALL else return
             isSms -> if (prefs.sms) YcProtocol.MSG_SMS else return
-            else -> if (prefs.apps) YcProtocol.MSG_OTHER else return
+            else -> if (prefs.apps) YcProtocol.MSG_OTHER else return // tür 3 saatte doğrulandı (WhatsApp)
         }
 
         val ex = n.extras
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT)
             ?: n.tickerText)?.toString().orEmpty()
-        if (title.isBlank() && text.isBlank()) return
+        if (title.isBlank() && text.isBlank()) {
+            client.note("Bildirim atlandı (boş metin): ${sbn.packageName}")
+            return
+        }
 
         // Aynı bildirim güncellenince tekrar tekrar titretmesin.
         val key = "${sbn.packageName}|$title|$text"
         val now = System.currentTimeMillis()
-        if (key == lastKey && now - lastTime < 10_000) return
+        if (key == lastKey && now - lastTime < 10_000) {
+            client.note("Bildirim atlandı (tekrar): ${sbn.packageName}")
+            return
+        }
         lastKey = key; lastTime = now
 
-        val label = if (type == YcProtocol.MSG_OTHER) appLabel(sbn.packageName, n) else ""
+        val label = if (type > YcProtocol.MSG_SMS) appLabel(sbn.packageName, n) else ""
         val shownTitle = if (label.isNotEmpty() && title.isNotEmpty()) "$label: $title" else label.ifEmpty { title }
-        client.send(YcProtocol.message(type, shownTitle, text), "Bildirim → saat (${sbn.packageName})")
+        client.send(YcProtocol.message(type, shownTitle, text), "Bildirim → saat (${sbn.packageName}, tür $type)")
     }
 
     @Suppress("DEPRECATION")

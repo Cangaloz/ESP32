@@ -25,6 +25,8 @@ object YcProtocol {
 
     const val TYPE_SET_TIME = 0x0100
     const val TYPE_DEVICE_INFO = 0x0200
+    /** Özellik listesi (YCBTClient.getDeviceSupportFunction): istek {0x47, 0x46}. */
+    const val TYPE_SUPPORT_FUNCTION = 0x0201
     const val TYPE_FIND_DEVICE = 0x0300
     /** AppControl/StartMeasurement: payload [1=başlat|0=durdur, tür (1=tansiyon)]. */
     const val TYPE_START_MEASURE = 0x032F
@@ -116,6 +118,24 @@ object YcProtocol {
     const val MSG_SMS = 1
     /** Tür ayrımı desteklemeyen saatlerde HealthWear 1'den büyük her türü 3'e çeviriyor. */
     const val MSG_OTHER = 3
+    /** Tür ayrımı destekleyen saatlerde HealthWear'in "diğer" kodu. */
+    const val MSG_GENERIC = 20
+
+    fun supportFunction(): ByteArray = frame(TYPE_SUPPORT_FUNCTION, byteArrayOf(0x47, 0x46))
+
+    /** HealthWear NotificationMonitor'daki paket -> tür tablosu (tür ayrımı destekleyen saatler için). */
+    private val appTypes = mapOf(
+        "com.google.android.gm" to 2, "com.android.email" to 2, "com.samsung.android.email.composer" to 2,
+        "com.twitter.android" to 7, "com.facebook.katana" to 8, "com.facebook.orca" to 9,
+        "com.whatsapp" to 10, "com.whatsapp.w4b" to 10, "com.linkedin.android" to 11,
+        "com.instagram.android" to 12, "com.skype.raider" to 13, "jp.naver.line.android" to 14,
+        "com.snapchat.android" to 15, "org.telegram.messenger" to 18, "com.viber.voip" to 19,
+        "us.zoom.videomeetings" to 21, "com.zhiliaoapp.musically" to 22, "com.kakao.talk" to 23,
+    )
+
+    /** [kinds] null = bilinmiyor; o durumda da HealthWear tablosu kullanılır. */
+    fun appMessageType(pkg: String, kinds: Boolean?): Int =
+        if (kinds == false) MSG_OTHER else appTypes[pkg] ?: MSG_GENERIC
 
     /**
      * HealthWear'in 21 karakterlik anahtar dizisi: indeks 0 arama, 1 SMS, 2..20 uygulamalar.
@@ -153,10 +173,21 @@ object YcProtocol {
         return sb.toString().toByteArray(Charsets.UTF_8)
     }
 
+    /**
+     * Saatin yazı tipinde Türkçe harfler yok (kullanıcı gözlemi, v0.7): ASCII karşılıklarına çevrilir.
+     * Diğer dillerin harflerine dokunulmaz.
+     */
+    private val trMap = mapOf(
+        'ş' to 's', 'Ş' to 'S', 'ğ' to 'g', 'Ğ' to 'G', 'ı' to 'i', 'İ' to 'I',
+        'ç' to 'c', 'Ç' to 'C', 'ö' to 'o', 'Ö' to 'O', 'ü' to 'u', 'Ü' to 'U',
+    )
+
+    fun watchText(text: String): String = buildString(text.length) { text.forEach { append(trMap[it] ?: it) } }
+
     /** Tek pakete sığsın diye (MTU 185) başlık 32, metin 120 bayta kırpılır. */
     fun message(type: Int, title: String, body: String): ByteArray {
-        val t = utf8Cut(title.replace('\u0000', ' ').ifBlank { "-" }, 32)
-        val b = utf8Cut(body.replace('\u0000', ' ').ifBlank { "-" }, 120)
+        val t = utf8Cut(watchText(title).replace('\u0000', ' ').ifBlank { "-" }, 32)
+        val b = utf8Cut(watchText(body).replace('\u0000', ' ').ifBlank { "-" }, 120)
         return frame(TYPE_MESSAGE, byteArrayOf(type.toByte()) + t + byteArrayOf(0) + b + byteArrayOf(0))
     }
 
@@ -322,6 +353,9 @@ object YcProtocol {
         data class HistoryData(val dataType: Int, val payload: ByteArray) : Packet()
         data class HistoryEnd(val packets: Int, val byteCount: Int, val crc: Int) : Packet()
 
+        /** Özellik listesinden bildirimle ilgili bitler. */
+        data class SupportFunction(val information: Boolean, val kindsPush: Boolean, val size: Int) : Packet()
+
         data class Ack(val dataType: Int, val payload: ByteArray) : Packet()
         data class Invalid(val reason: String) : Packet()
     }
@@ -345,6 +379,11 @@ object YcProtocol {
                 return Packet.HistoryHeader(type, p.size > 9, if (p.size >= 2) u16(0) else 0)
             History.byData(type) != null -> return Packet.HistoryData(type, p)
             type == TYPE_HISTORY_END && p.size >= 6 -> return Packet.HistoryEnd(u16(0), u16(2), u16(4))
+        }
+        if (type == TYPE_SUPPORT_FUNCTION && p.size >= 14) {
+            val b0 = p[0].toInt()
+            val kinds = p.size > 15 && (p[15].toInt() shr 6) and 1 == 1
+            return Packet.SupportFunction((b0 shr 2) and 1 == 1, kinds, p.size)
         }
         if (type == TYPE_DEVICE_INFO && p.size >= 8) {
             fun u(i: Int) = p[i].toInt() and 0xFF

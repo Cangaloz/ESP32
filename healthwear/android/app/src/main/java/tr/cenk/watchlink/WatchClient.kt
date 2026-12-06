@@ -38,6 +38,11 @@ class WatchClient(private val context: Context, private val listener: Listener) 
     private var busy = false
     var isReady = false
         private set
+    /** Saat uygulama türüne göre bildirim simgesi destekliyor mu (0x0201); null = henüz bilinmiyor. */
+    @Volatile var kindsPush: Boolean? = null
+        private set
+
+    fun note(text: String) = log(text)
     private val history = YcProtocol.HistoryAssembler()
 
     fun connect(device: BluetoothDevice) {
@@ -141,6 +146,7 @@ class WatchClient(private val context: Context, private val listener: Listener) 
         }
         send(YcProtocol.setTime(), "Saat ayarı")
         send(YcProtocol.deviceInfo(), "Cihaz bilgisi")
+        send(YcProtocol.supportFunction(), "Özellik listesi")
         main.postDelayed({ if (isReady) syncAll() }, 1500)
     }
 
@@ -194,6 +200,10 @@ class WatchClient(private val context: Context, private val listener: Listener) 
     /** Saatin beklediği onaylar ve çok paketli geçmiş aktarımı. */
     private fun handleProtocol(p: YcProtocol.Packet) {
         when (p) {
+            is YcProtocol.Packet.SupportFunction -> {
+                kindsPush = p.kindsPush
+                log("Özellikler: bildirim=${p.information}, uygulama türlü bildirim=${p.kindsPush} (${p.size} bayt)")
+            }
             is YcProtocol.Packet.MeasureResult -> {
                 send(YcProtocol.ack(YcProtocol.TYPE_MEASURE_RESULT), "Ölçüm sonucu onayı")
                 log("Ölçüm bitti: ${p.meaning}")

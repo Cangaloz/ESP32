@@ -202,4 +202,23 @@ class YcProtocolTest {
         val body = String(long, 4, long.size - 6, Charsets.UTF_8)
         assertTrue(!body.contains('\uFFFD'))
     }
+
+    @Test
+    fun supportFunctionAndAppTypes() {
+        assertEquals("02 01 08 00 47 46", YcProtocol.hex(YcProtocol.supportFunction().copyOfRange(0, 6)))
+        val payload = ByteArray(16).also { it[0] = 0x04; it[15] = 0x40 }
+        val p = YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_SUPPORT_FUNCTION, payload))
+        assertEquals(YcProtocol.Packet.SupportFunction(true, true, 16), p)
+        assertEquals(10, YcProtocol.appMessageType("com.whatsapp", true))
+        assertEquals(10, YcProtocol.appMessageType("com.whatsapp", null))
+        assertEquals(3, YcProtocol.appMessageType("com.whatsapp", false))
+        assertEquals(20, YcProtocol.appMessageType("com.example", true))
+    }
+
+    @Test
+    fun turkishLettersBecomeAsciiForWatchFont() {
+        assertEquals("Sukru Gunes cig IIii OoCc", YcProtocol.watchText("Şükrü Güneş çiğ İIıi ÖöÇç"))
+        val f = YcProtocol.message(YcProtocol.MSG_SMS, "Ayşe", "Görüşürüz")
+        assertEquals("Ayse\u0000Gorusuruz\u0000", String(f, 5, f.size - 7, Charsets.UTF_8))
+    }
 }
