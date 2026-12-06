@@ -220,8 +220,14 @@ class WatchClient(private val context: Context, private val listener: Listener) 
                 }
             }
             is YcProtocol.Packet.HistoryEnd -> {
-                val data = history.finish(p)
                 val h = syncing
+                if (h == null) {
+                    // Senkron dışında gelen (tekrarlanan) bitiş: sadece onayla, döngüye girme.
+                    history.reset()
+                    send(YcProtocol.ack(YcProtocol.TYPE_HISTORY_END, 0), "Bitiş onayı (senkron dışı)")
+                    return
+                }
+                val data = history.finish(p)
                 if (data == null) {
                     send(YcProtocol.ack(YcProtocol.TYPE_HISTORY_END, 4), "Geçmiş hatalı (CRC)")
                 } else {

@@ -171,4 +171,13 @@ class YcProtocolTest {
             assertTrue(h.name, YcProtocol.parse(YcProtocol.frame(h.dataType, ByteArray(4))) is YcProtocol.Packet.HistoryData)
         }
     }
+
+    /** Cihazda görülen boş bitiş paketi: 05 80 0C 00 00 00 00 00 00 00 4C 8D */
+    @Test
+    fun emptyHistoryEndIsAcceptedNotCrcError() {
+        val end = YcProtocol.parse(bytes("05 80 0C 00 00 00 00 00 00 00 4C 8D"))
+        assertTrue(end is YcProtocol.Packet.HistoryEnd)
+        val data = YcProtocol.HistoryAssembler().finish(end as YcProtocol.Packet.HistoryEnd)
+        assertEquals(0, data!!.size)
+    }
 }

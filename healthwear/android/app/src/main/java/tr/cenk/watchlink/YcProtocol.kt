@@ -209,6 +209,8 @@ object YcProtocol {
         fun finish(end: Packet.HistoryEnd): ByteArray? {
             val data = buf.toByteArray()
             buf.reset()
+            // Saat, veri yokken [0 paket, 0 bayt, CRC 0] gönderiyor (cihazda görüldü): boş ama geçerli.
+            if (end.byteCount == 0 && data.isEmpty()) return data
             return if (data.size == end.byteCount && crc16(data) == end.crc) data else null
         }
     }
