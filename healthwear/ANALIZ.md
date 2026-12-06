@@ -132,6 +132,8 @@ CRC16 hesaplanan 0xC871 = gelen `71 C8`. Doğrulandı.
 HealthWear de pompalı ama "TestBlood" desteği olmayan saatlerde ölçüm düğmesini gizliyor (`BloodPressureActivity.java:549-559`).
 Sonuç: bu saatte ölçüm yalnızca saatin menüsünden başlatılır.
 HealthWear senkrondan sonra geçmişi saatten siler (`DataSyncUtils.java:277`, Health_DeleteBlood); WatchLink silmez.
+
+**Geçmiş doğrulandı (2026-12-06):** Saatin menüsünden yapılan manşonlu ölçüm, WatchLink v0.3'te `0x0508` geçmiş isteğiyle listelendi (başlık → 0x0517 blok → 0x0580 bitiş + CRC).
 Ürün: Spovan Electro Pro 2 (hava pompası + çıkarılabilir TPU hava yastığı).
 
 | Adım | Yön | dataType | Payload |
