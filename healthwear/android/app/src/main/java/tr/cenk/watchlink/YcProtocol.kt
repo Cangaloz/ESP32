@@ -174,13 +174,12 @@ object YcProtocol {
     }
 
     /**
-     * Saatin yazı tipinde ş ğ ı İ ö yok (kullanıcı gözlemi, v0.7.1): ASCII karşılıklarına çevrilir.
+     * Saatin yazı tipinde ş ğ ı İ ö yok; kullanıcı tercihiyle tüm Türkçe harfler ASCII karşılıklarına çevrilir.
      * Diğer dillerin harflerine dokunulmaz.
      */
     private val trMap = mapOf(
         'ş' to 's', 'Ş' to 'S', 'ğ' to 'g', 'Ğ' to 'G', 'ı' to 'i', 'İ' to 'I',
-        'ö' to 'o', 'Ö' to 'O',
-        // ç Ç ü Ü saatte görünüyor (kullanıcı doğruladı), olduğu gibi gönderilir.
+        'ç' to 'c', 'Ç' to 'C', 'ö' to 'o', 'Ö' to 'O', 'ü' to 'u', 'Ü' to 'U',
     )
 
     fun watchText(text: String): String = buildString(text.length) { text.forEach { append(trMap[it] ?: it) } }
