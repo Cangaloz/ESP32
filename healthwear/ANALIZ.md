@@ -107,3 +107,21 @@ Payload (başlık ve CRC hariç):
 | 6 | Eşleşme durumu |
 | 7 | Senkron durumu |
 | 8-18 | (≥24 bayt ise) BLE protokol, tansiyon algoritması, dokunmatik, kan şekeri, UI sürümleri, donanım tipi |
+
+### Cihaz bilgisi — gerçek yanıt (2026-12-06)
+Gönderilen: `02 00 08 00 47 43 6F EC`. Yanıt `be940001` indication ile geldi (`be940001`'de indication açık olmalı):
+```
+02 00 1E 00 | A3 00 08 01 00 54 00 01 00 03 49 09 00 00 01 00 00 00 00 00 00 00 00 00 | 71 C8
+```
+CRC16 hesaplanan 0xC871 = gelen `71 C8`. Doğrulandı.
+
+| Alan | Değer |
+|---|---|
+| Cihaz ID | 163 (0x00A3) |
+| Firmware | 1.08 |
+| Pil | %84, durum 0 (şarjda değil) |
+| Eşleşme / senkron | 0 / 1 |
+| BLE protokol sürümü | 3.0 |
+| Tansiyon algoritması | 9.73 |
+| Kan şekeri algoritması | 0.1 |
+| Dokunmatik / UI / donanım tipi | 0 / 0 / 0 |
