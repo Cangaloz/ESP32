@@ -82,3 +82,28 @@ Diğer anahtarların tam listesi: `com/yucheng/ycbtsdk/core/CMD.java`. Gelen ver
 2. Python + `bleak` ile küçük bir test istemcisi: bağlan → `getDeviceInfo` → `settingTime` → `findDevice`. Bu adım CRC ve formatı doğrular.
 3. Adım, nabız, uyku ve SpO2 geçmiş verisinin (`Health` grubu, `DataUnpack`) çözülmesi.
 4. Kotlin ile, internet izni olmayan sade Android uygulaması.
+
+## 4. Cihaz üzerinde doğrulama (2026-12-06)
+
+**Sonuç:** `findDevice` çerçevesi `03 00 09 00 01 05 02 B7 69` saati titretti ve ekranında saat simgesi çıktı. Paket formatı ve CRC16 doğrulandı.
+
+### Çalışan bağlantı sırası (nRF Connect ile)
+1. HealthWear'ı durdur (aksi halde saat ona bağlanır ve reklam yayınını keser).
+2. Saat taramada görünmezse nRF → **BONDED** sekmesinden bağlan.
+3. **MTU 185** iste. Bu adım atlanınca indication açılırken saat bağlantıyı kopardı.
+4. `be940003` → indication aç.
+5. `be940001` → indication aç (bu karakteristik hem yazma hem yanıt kanalı).
+6. `be940001`'e komut yaz.
+
+### Cihaz bilgisi yanıtı (dataType 0x0200), `DataUnpack.unpackDeviceInfoData`
+Payload (başlık ve CRC hariç):
+| Bayt | Alan |
+|---|---|
+| 0-1 | Cihaz ID (LE16) |
+| 2 | Firmware alt sürüm |
+| 3 | Firmware ana sürüm |
+| 4 | Pil durumu |
+| 5 | Pil yüzdesi |
+| 6 | Eşleşme durumu |
+| 7 | Senkron durumu |
+| 8-18 | (≥24 bayt ise) BLE protokol, tansiyon algoritması, dokunmatik, kan şekeri, UI sürümleri, donanım tipi |
