@@ -1,0 +1,207 @@
+package tr.cenk.watchlink
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import java.util.ArrayDeque
+
+/**
+ * Saate bağlanır ve doğrulanmış sırayı uygular:
+ * bağlan -> MTU 185 -> servis keşfi -> be940003 indication -> be940001 indication
+ * -> (varsa) Heart Rate notification -> saat ayarı -> cihaz bilgisi.
+ *
+ * GATT işlemleri tek tek kuyruktan yürütülür (Android aynı anda yalnızca birine izin verir).
+ */
+@SuppressLint("MissingPermission") // İzinler MainActivity'de bağlanmadan önce isteniyor.
+class WatchClient(private val context: Context, private val listener: Listener) {
+
+    interface Listener {
+        fun onStatus(text: String)
+        fun onLog(text: String)
+        fun onPacket(packet: YcProtocol.Packet)
+        fun onHeartRate(bpm: Int)
+        fun onReady()
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private var gatt: BluetoothGatt? = null
+    private val ops = ArrayDeque<() -> Boolean>()
+    private var busy = false
+    var isReady = false
+        private set
+
+    fun connect(device: BluetoothDevice) {
+        disconnect()
+        ui { listener.onStatus("Bağlanıyor: ${device.address}") }
+        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+    }
+
+    fun disconnect() {
+        isReady = false
+        synchronized(ops) { ops.clear(); busy = false }
+        gatt?.let { it.disconnect(); it.close() }
+        gatt = null
+    }
+
+    fun send(frame: ByteArray, label: String) {
+        val g = gatt ?: return log("Bağlı değil")
+        val ch = g.getService(YcProtocol.SERVICE)?.getCharacteristic(YcProtocol.CHAR_CMD)
+            ?: return log("be940001 bulunamadı")
+        enqueue {
+            log("→ $label: ${YcProtocol.hex(frame)}")
+            write(g, ch, frame)
+        }
+    }
+
+    // ---- kuyruk ----
+
+    private fun enqueue(op: () -> Boolean) {
+        synchronized(ops) { ops.add(op) }
+        next()
+    }
+
+    private fun next() {
+        val op: () -> Boolean
+        synchronized(ops) {
+            if (busy || ops.isEmpty()) return
+            op = ops.poll()!!
+            busy = true
+        }
+        if (!op()) {
+            log("GATT işlemi başlatılamadı")
+            done()
+        }
+    }
+
+    private fun done() {
+        synchronized(ops) { busy = false }
+        next()
+    }
+
+    // ---- GATT yardımcıları (API 33 öncesi ve sonrası) ----
+
+    @Suppress("DEPRECATION")
+    private fun write(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray): Boolean {
+        val type = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        return if (Build.VERSION.SDK_INT >= 33) {
+            g.writeCharacteristic(ch, value, type) == BluetoothGatt.GATT_SUCCESS
+        } else {
+            ch.writeType = type
+            ch.value = value
+            g.writeCharacteristic(ch)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun enableCccd(g: BluetoothGatt, ch: BluetoothGattCharacteristic, indication: Boolean): Boolean {
+        val d = ch.getDescriptor(YcProtocol.CCCD) ?: return false
+        if (!g.setCharacteristicNotification(ch, true)) return false
+        val v = if (indication) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        else BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        return if (Build.VERSION.SDK_INT >= 33) {
+            g.writeDescriptor(d, v) == BluetoothGatt.GATT_SUCCESS
+        } else {
+            d.value = v
+            g.writeDescriptor(d)
+        }
+    }
+
+    private fun setup(g: BluetoothGatt) {
+        val yc = g.getService(YcProtocol.SERVICE)
+        if (yc == null) {
+            ui { listener.onStatus("be940000 servisi yok — desteklenmeyen saat?") }
+            return
+        }
+        yc.getCharacteristic(YcProtocol.CHAR_IND)?.let { ch ->
+            enqueue { log("be940003 indication açılıyor"); enableCccd(g, ch, true) }
+        }
+        yc.getCharacteristic(YcProtocol.CHAR_CMD)?.let { ch ->
+            enqueue { log("be940001 indication açılıyor"); enableCccd(g, ch, true) }
+        }
+        g.getService(YcProtocol.HR_SERVICE)?.getCharacteristic(YcProtocol.HR_MEASUREMENT)?.let { ch ->
+            enqueue { log("Nabız bildirimi açılıyor"); enableCccd(g, ch, false) }
+        }
+        enqueue {
+            // GATT işlemi değil: durumu güncelle ve kuyruğu bir sonraki adımda serbest bırak.
+            isReady = true
+            ui { listener.onStatus("Bağlı"); listener.onReady() }
+            main.post { done() }
+            true
+        }
+        send(YcProtocol.setTime(), "Saat ayarı")
+        send(YcProtocol.deviceInfo(), "Cihaz bilgisi")
+    }
+
+    private fun handleValue(uuid: java.util.UUID, value: ByteArray) {
+        when (uuid) {
+            YcProtocol.HR_MEASUREMENT ->
+                YcProtocol.parseHeartRate(value)?.let { bpm -> ui { listener.onHeartRate(bpm) } }
+            YcProtocol.CHAR_CMD, YcProtocol.CHAR_IND -> {
+                log("← ${YcProtocol.hex(value)}")
+                val p = YcProtocol.parse(value)
+                ui { listener.onPacket(p) }
+            }
+            else -> log("← $uuid: ${YcProtocol.hex(value)}")
+        }
+    }
+
+    private val callback = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                log("Bağlandı (status=$status), MTU ${YcProtocol.MTU} isteniyor")
+                if (!g.requestMtu(YcProtocol.MTU)) g.discoverServices()
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                isReady = false
+                synchronized(ops) { ops.clear(); busy = false }
+                ui { listener.onStatus("Bağlantı koptu (status=$status)") }
+                g.close()
+                if (gatt === g) gatt = null
+            }
+        }
+
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            log("MTU=$mtu (status=$status)")
+            g.discoverServices()
+        }
+
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            log("Servisler bulundu (status=$status)")
+            setup(g)
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) log("Descriptor yazma hatası: $status")
+            done()
+        }
+
+        override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) log("Yazma hatası: $status")
+            done()
+        }
+
+        // API 33+
+        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {
+            handleValue(ch.uuid, value)
+        }
+
+        // API 26-32
+        @Deprecated("API 33 öncesi")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
+            handleValue(ch.uuid, ch.value ?: return)
+        }
+    }
+
+    private fun log(t: String) = ui { listener.onLog(t) }
+    private fun ui(block: () -> Unit) {
+        main.post(block)
+    }
+}
