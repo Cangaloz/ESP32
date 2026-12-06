@@ -3,11 +3,11 @@
 HealthWear yerine kullanılan, internet izni olmayan basit Android istemcisi (Yucheng/YCBT saatler).
 Protokol notları: `../ANALIZ.md`.
 
-## Özellikler (v0.2)
+## Özellikler (v0.3)
 - Doğrulanmış bağlantı sırası: MTU 185 → `be940003` indication → `be940001` indication
 - Saat ayarı, cihaz bilgisi (pil, firmware), saati bul
 - Standart Heart Rate (0x180D) servisinden canlı nabız
-- Hava pompalı tansiyon ölçümünü başlatma/durdurma, tansiyon geçmişi (saatte cihazda henüz test edilmedi)
+- Tansiyon geçmişi (ölçüm saatin menüsünden başlatılır; telefondan başlatma bu saatte desteklenmiyor)
 - Giden/gelen paketlerin hex kaydı
 
 ## Derleme

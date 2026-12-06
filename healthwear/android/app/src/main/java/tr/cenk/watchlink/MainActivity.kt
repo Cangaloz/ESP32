@@ -135,11 +135,7 @@ class MainActivity : Activity(), WatchClient.Listener {
             needsReady = true,
         )
         row(
-            "Tansiyon ölç" to {
-                bp.text = "Tansiyon: ölçülüyor… (kolunuzu kalp hizasında, hareketsiz tutun)"
-                client.send(YcProtocol.startMeasurement(true), "Tansiyon ölçümü başlat")
-            },
-            "Durdur" to { client.send(YcProtocol.startMeasurement(false), "Ölçümü durdur") },
+            // Not: Bu saat telefondan ölçüm başlatmayı desteklemiyor (0x032F -> FC). Ölçüm saatin menüsünden yapılır.
             "Tansiyon geçmişi" to { client.requestBloodPressureHistory() },
             needsReady = true,
         )

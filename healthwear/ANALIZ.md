@@ -126,7 +126,12 @@ CRC16 hesaplanan 0xC871 = gelen `71 C8`. Doğrulandı.
 | Kan şekeri algoritması | 0.1 |
 | Dokunmatik / UI / donanım tipi | 0 / 0 / 0 |
 
-## 5. Tansiyon (hava pompalı manşon) — koddan çıkarıldı, cihazda henüz test edilmedi
+## 5. Tansiyon (hava pompalı manşon)
+
+**Cihaz testi (2026-12-06):** `0x032F` (StartMeasurement) → saat `FC` (desteklenmeyen anahtar) döndü.
+HealthWear de pompalı ama "TestBlood" desteği olmayan saatlerde ölçüm düğmesini gizliyor (`BloodPressureActivity.java:549-559`).
+Sonuç: bu saatte ölçüm yalnızca saatin menüsünden başlatılır.
+HealthWear senkrondan sonra geçmişi saatten siler (`DataSyncUtils.java:277`, Health_DeleteBlood); WatchLink silmez.
 Ürün: Spovan Electro Pro 2 (hava pompası + çıkarılabilir TPU hava yastığı).
 
 | Adım | Yön | dataType | Payload |
