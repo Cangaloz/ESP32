@@ -47,7 +47,13 @@ class NotifyForwarder : NotificationListenerService() {
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
         val isCall = n.category == Notification.CATEGORY_CALL
-        if (!isCall && sbn.isOngoing) return // müzik, indirme vb.
+        if (!isCall) {
+            if (sbn.isOngoing) return // müzik, indirme vb.
+            skipReason(sbn, n)?.let { why ->
+                client.note("Bildirim saate gönderilmedi ($why): ${sbn.packageName}")
+                return
+            }
+        }
         val isSms = sbn.packageName == Telephony.Sms.getDefaultSmsPackage(this)
 
         val type = when {
@@ -78,6 +84,40 @@ class NotifyForwarder : NotificationListenerService() {
         val shownTitle = if (label.isNotEmpty() && title.isNotEmpty()) "$label: $title" else label.ifEmpty { title }
         client.send(YcProtocol.message(type, shownTitle, text), "Bildirim → saat (${sbn.packageName}, tür $type)")
     }
+
+    /** Saate gitmemesi gereken bildirimler: şarj durumu, sessiz bildirimler, aynı bildirimin güncellemeleri. */
+    private fun skipReason(sbn: StatusBarNotification, n: Notification): String? {
+        if (sbn.packageName in systemPackages) return "sistem"
+        if (n.category in quietCategories) return "kategori ${n.category}"
+        // Telefonun kendisinde ses/titreşimle uyarmayan (sessiz, düşük önemli) bildirimler.
+        val r = Ranking()
+        if (currentRanking?.getRanking(sbn.key, r) == true &&
+            r.importance in 1 until android.app.NotificationManager.IMPORTANCE_DEFAULT
+        ) return "sessiz bildirim"
+        // "Yalnızca bir kez uyar" işaretli bildirimin sonraki güncellemeleri (ör. şarj yüzdesi).
+        val seen = !sentKeys.add(sbn.key)
+        if (seen && n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0) return "güncelleme"
+        if (sentKeys.size > 500) sentKeys.clear()
+        return null
+    }
+
+    private val sentKeys = HashSet<String>()
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        sentKeys.remove(sbn.key)
+    }
+
+    private val systemPackages = setOf(
+        "android", "com.android.systemui", "com.android.settings", "com.android.vending",
+        "com.google.android.gms", "com.samsung.android.lool", "com.samsung.android.sm.devicesecurity",
+        "com.android.providers.downloads", "com.google.android.apps.healthdata",
+    )
+
+    private val quietCategories = setOf(
+        Notification.CATEGORY_SYSTEM, Notification.CATEGORY_STATUS, Notification.CATEGORY_SERVICE,
+        Notification.CATEGORY_PROGRESS, Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_NAVIGATION,
+        Notification.CATEGORY_RECOMMENDATION, Notification.CATEGORY_PROMO,
+    )
 
     @Suppress("DEPRECATION")
     private fun appLabel(pkg: String, n: Notification): String = try {
