@@ -180,4 +180,26 @@ class YcProtocolTest {
         val data = YcProtocol.HistoryAssembler().finish(end as YcProtocol.Packet.HistoryEnd)
         assertEquals(0, data!!.size)
     }
+
+    @Test
+    fun notifyMaskFollowsHealthWearBitOrder() {
+        assertEquals("80 00 00", YcProtocol.hex(YcProtocol.notifyMask(calls = true, sms = false, apps = false)))
+        assertEquals("40 00 00", YcProtocol.hex(YcProtocol.notifyMask(calls = false, sms = true, apps = false)))
+        assertEquals("3F FF 1F", YcProtocol.hex(YcProtocol.notifyMask(calls = false, sms = false, apps = true)))
+        val off = YcProtocol.notifySetting(false, false, false)
+        assertEquals("01 0A 11 00 00 00 00 00", YcProtocol.hex(off.copyOfRange(0, 8)))
+    }
+
+    @Test
+    fun messageFrameIsNullSeparatedAndFitsMtu() {
+        val f = YcProtocol.message(YcProtocol.MSG_SMS, "Ali", "Merhaba")
+        val p = f.copyOfRange(4, f.size - 2)
+        assertEquals(1, p[0].toInt())
+        assertEquals("Ali\u0000Merhaba\u0000", String(p, 1, p.size - 1, Charsets.UTF_8))
+        val long = YcProtocol.message(YcProtocol.MSG_OTHER, "ş".repeat(100), "ğ".repeat(500))
+        assertTrue(long.size <= YcProtocol.MTU - 3)
+        // UTF-8 karakteri ortadan bölünmemeli
+        val body = String(long, 4, long.size - 6, Charsets.UTF_8)
+        assertTrue(!body.contains('\uFFFD'))
+    }
 }

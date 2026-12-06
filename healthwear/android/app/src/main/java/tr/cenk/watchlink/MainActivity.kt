@@ -14,6 +14,9 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.Switch
+import android.content.Intent
+import android.provider.Settings
 import android.widget.ScrollView
 import android.widget.TextView
 import java.text.SimpleDateFormat
@@ -42,10 +45,12 @@ class MainActivity : Activity(), WatchClient.Listener {
     private val actionButtons = mutableListOf<Button>()
     private val prefs by lazy { getSharedPreferences("watch", MODE_PRIVATE) }
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    private val notify by lazy { NotifyPrefs(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         client = WatchClient(applicationContext, this)
+        WatchBus.client = client
         setContentView(buildUi())
         refreshSummary()
         if (hasPermissions()) autoConnect() else requestPermissions(requiredPermissions(), 1)
@@ -53,6 +58,7 @@ class MainActivity : Activity(), WatchClient.Listener {
 
     override fun onDestroy() {
         scope.cancel()
+        if (WatchBus.client === client) WatchBus.client = null
         client.disconnect()
         super.onDestroy()
     }
@@ -158,6 +164,27 @@ class MainActivity : Activity(), WatchClient.Listener {
             needsReady = false,
         )
 
+        // ---- saate iletim: hepsi varsayılan KAPALI ----
+        fun toggle(label: String, get: () -> Boolean, set: (Boolean) -> Unit, needsAccess: Boolean) =
+            Switch(this).apply {
+                text = label
+                isChecked = get()
+                setOnCheckedChangeListener { _, on ->
+                    set(on)
+                    onLog("$label: ${if (on) "AÇIK" else "KAPALI"}")
+                    if (on && needsAccess && !NotifyForwarder.hasAccess(this@MainActivity)) askNotificationAccess()
+                    pushNotifySetting()
+                }
+                root.addView(this)
+            }
+        toggle("SMS'leri saate ilet", { notify.sms }, { notify.sms = it }, true)
+        toggle("Uygulama bildirimlerini (push) saate ilet", { notify.apps }, { notify.apps = it }, true)
+        toggle("Gelen arama uyarısını saate ilet", { notify.calls }, { notify.calls = it }, true)
+        row(
+            "Bluetooth sesli görüşme (sistem ayarı)" to { openBluetoothCallSettings() },
+            needsReady = false,
+        )
+
         log = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = 11f
@@ -178,7 +205,42 @@ class MainActivity : Activity(), WatchClient.Listener {
         onLog(text)
     }
 
-    override fun onReady() = setReady(true)
+    override fun onReady() {
+        setReady(true)
+        pushNotifySetting()
+    }
+
+    /** Saatin kendi bildirim anahtarlarını uygulamadaki seçimlerle eşitler. */
+    private fun pushNotifySetting() {
+        if (!client.isReady) return
+        client.send(YcProtocol.notifySetting(notify.calls, notify.sms, notify.apps), "Bildirim ayarı")
+    }
+
+    private fun askNotificationAccess() {
+        AlertDialog.Builder(this)
+            .setTitle("Bildirim erişimi")
+            .setMessage("SMS ve uygulama bildirimlerini saate iletebilmek için WatchLink'e bildirim erişimi verin. " +
+                "Bildirimler yalnızca Bluetooth ile saate gider; internet izni yoktur.")
+            .setPositiveButton("Ayarları aç") { _, _ ->
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private fun openBluetoothCallSettings() {
+        AlertDialog.Builder(this)
+            .setTitle("Bluetooth sesli görüşme")
+            .setMessage("Saatle konuşma (hoparlör/mikrofon) klasik Bluetooth \"Telefon aramaları\" profiliyle çalışır. " +
+                "Android bunu sıradan uygulamaların açıp kapatmasına izin vermiyor.\n\n" +
+                "Kapatmak/açmak için: Bluetooth ayarları → saatin sesli görüşme adı (genelde \"…-CALL\" veya benzeri) → " +
+                "⚙ → \"Telefon aramaları\" anahtarı. Eşleşmeyi tamamen kaldırırsanız saat arama yapamaz/cevaplayamaz.")
+            .setPositiveButton("Bluetooth ayarlarını aç") { _, _ ->
+                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
 
     override fun onLog(text: String) {
         log.append("${timeFmt.format(Date())} $text\n")

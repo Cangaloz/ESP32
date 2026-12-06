@@ -17,3 +17,14 @@ Protokol notları: `../ANALIZ.md`.
 
 ## Kullanım
 HealthWear'ı durdurun (saat aynı anda tek uygulamaya bağlanır), WatchLink'i açın, eşleşmiş cihazlardan saati seçin.
+
+## v0.7 — saate iletim anahtarları (hepsi varsayılan KAPALI)
+
+- **SMS'leri saate ilet**: varsayılan SMS uygulamasının bildirimi kullanılır; SMS okuma izni istenmez.
+- **Uygulama bildirimlerini (push) saate ilet**: WhatsApp vb. tüm uygulamalar (başlıkta uygulama adı).
+- **Gelen arama uyarısını saate ilet**: arama bildirimi saate mesaj olarak gider.
+- Her değişiklikte saate `0x010A` bildirim ayarı gönderilir (hepsi kapalıysa saatin bildirim anahtarı kapanır).
+- **Bluetooth sesli görüşme**: klasik Bluetooth "Telefon aramaları" profilidir; Android bunu normal
+  uygulamaların değiştirmesine izin vermez. Düğme, Bluetooth ayarlarını açar.
+- İletim yalnızca WatchLink açıkken (arka planda listede dururken) ve saate bağlıyken çalışır.
+- Komut biçimleri HealthWear kodundan çıkarıldı (`settingNotify`, `appSengMessageToDevice`); saatte henüz doğrulanmadı.

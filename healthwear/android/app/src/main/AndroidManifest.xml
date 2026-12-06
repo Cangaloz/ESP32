@@ -44,6 +44,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Bildirimleri saate iletmek için (yalnızca kullanıcı açarsa çalışır) -->
+        <service
+            android:name=".NotifyForwarder"
+            android:exported="true"
+            android:label="WatchLink saat bildirimleri"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <!-- Health Connect izin ekranındaki gizlilik bağlantısı (Android 13 ve öncesi) -->
         <activity
             android:name=".PrivacyActivity"

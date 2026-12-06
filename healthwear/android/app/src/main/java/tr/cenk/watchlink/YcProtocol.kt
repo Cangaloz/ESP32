@@ -104,6 +104,62 @@ object YcProtocol {
     fun startMeasurement(start: Boolean, type: Int = MEASURE_BLOOD_PRESSURE): ByteArray =
         frame(TYPE_START_MEASURE, byteArrayOf(if (start) 1 else 0, type.toByte()))
 
+    // ---- bildirimler (HealthWear koddan çıkarıldı; saatte doğrulanmadı) ----
+
+    /** Ayar 0x010A: [açık/kapalı, maske1, maske2, maske3, 7 x 0] (YCBTClient.settingNotify). */
+    const val TYPE_NOTIFY_SETTING = 0x010A
+
+    /** Uygulama -> saat mesaj: [tür, başlık UTF-8, 0, metin UTF-8, 0] (AppMessageControl). */
+    const val TYPE_MESSAGE = 0x0308
+
+    const val MSG_CALL = 0
+    const val MSG_SMS = 1
+    /** Tür ayrımı desteklemeyen saatlerde HealthWear 1'den büyük her türü 3'e çeviriyor. */
+    const val MSG_OTHER = 3
+
+    /**
+     * HealthWear'in 21 karakterlik anahtar dizisi: indeks 0 arama, 1 SMS, 2..20 uygulamalar.
+     * İlk 8 karakter 1. bayt (soldaki en yüksek bit), sonraki 8 karakter 2. bayt, kalan 5 karakter 3. bayt.
+     */
+    fun notifyMask(calls: Boolean, sms: Boolean, apps: Boolean): ByteArray {
+        val bits = CharArray(21) { i -> if (when (i) { 0 -> calls; 1 -> sms; else -> apps }) '1' else '0' }
+        val s = String(bits)
+        return byteArrayOf(
+            s.substring(0, 8).toInt(2).toByte(),
+            s.substring(8, 16).toInt(2).toByte(),
+            s.substring(16, 21).toInt(2).toByte(),
+        )
+    }
+
+    fun notifySetting(calls: Boolean, sms: Boolean, apps: Boolean): ByteArray {
+        val p = ByteArray(11)
+        p[0] = if (calls || sms || apps) 1 else 0
+        notifyMask(calls, sms, apps).copyInto(p, 1)
+        return frame(TYPE_NOTIFY_SETTING, p)
+    }
+
+    /** UTF-8 karakter sınırını bozmadan en çok [max] bayta kırpar. */
+    fun utf8Cut(text: String, max: Int): ByteArray {
+        val sb = StringBuilder()
+        var n = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val chunk = String(Character.toChars(cp))
+            val len = chunk.toByteArray(Charsets.UTF_8).size
+            if (n + len > max) break
+            sb.append(chunk); n += len; i += Character.charCount(cp)
+        }
+        return sb.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    /** Tek pakete sığsın diye (MTU 185) başlık 32, metin 120 bayta kırpılır. */
+    fun message(type: Int, title: String, body: String): ByteArray {
+        val t = utf8Cut(title.replace('\u0000', ' ').ifBlank { "-" }, 32)
+        val b = utf8Cut(body.replace('\u0000', ' ').ifBlank { "-" }, 120)
+        return frame(TYPE_MESSAGE, byteArrayOf(type.toByte()) + t + byteArrayOf(0) + b + byteArrayOf(0))
+    }
+
     fun ack(dataType: Int, code: Int = 0): ByteArray = frame(dataType, byteArrayOf(code.toByte()))
 
     fun requestBloodPressureHistory(): ByteArray = requestHistory(History.BLOOD)
