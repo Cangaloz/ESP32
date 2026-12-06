@@ -28,7 +28,7 @@ class WatchClient(private val context: Context, private val listener: Listener) 
         fun onLog(text: String)
         fun onPacket(packet: YcProtocol.Packet)
         fun onHeartRate(bpm: Int)
-        fun onBloodPressure(records: List<YcProtocol.BpRecord>)
+        fun onSyncDone(results: Map<YcProtocol.History, List<YcProtocol.Sample>>)
         fun onReady()
     }
 
@@ -48,6 +48,7 @@ class WatchClient(private val context: Context, private val listener: Listener) 
 
     fun disconnect() {
         isReady = false
+        main.removeCallbacks(syncTimeout); syncing = null; syncQueue.clear()
         synchronized(ops) { ops.clear(); busy = false }
         gatt?.let { it.disconnect(); it.close() }
         gatt = null
@@ -140,6 +141,7 @@ class WatchClient(private val context: Context, private val listener: Listener) 
         }
         send(YcProtocol.setTime(), "Saat ayarı")
         send(YcProtocol.deviceInfo(), "Cihaz bilgisi")
+        main.postDelayed({ if (isReady) syncAll() }, 1500)
     }
 
     private fun handleValue(uuid: java.util.UUID, value: ByteArray) {
@@ -149,12 +151,45 @@ class WatchClient(private val context: Context, private val listener: Listener) 
             YcProtocol.CHAR_CMD, YcProtocol.CHAR_IND -> {
                 log("← ${YcProtocol.hex(value)}")
                 val p = YcProtocol.parse(value)
-                handleProtocol(p)
-                ui { listener.onPacket(p) }
+                // Senkron durumu yalnızca ana thread'de değişir; paket sırası korunur.
+                main.post { handleProtocol(p); listener.onPacket(p) }
             }
             else -> log("← $uuid: ${YcProtocol.hex(value)}")
         }
     }
+
+    // ---- geçmiş senkronu: türler sırayla, biri bitmeden diğeri istenmez ----
+
+    private val syncQueue = ArrayDeque<YcProtocol.History>()
+    private var syncing: YcProtocol.History? = null
+    private val syncResults = mutableMapOf<YcProtocol.History, List<YcProtocol.Sample>>()
+    private val syncTimeout = Runnable {
+        syncing?.let { log("${it.label}: yanıt yok (zaman aşımı), atlanıyor") }
+        nextHistory()
+    }
+
+    fun syncAll(kinds: List<YcProtocol.History> = YcProtocol.History.entries) {
+        if (syncing != null) return log("Senkron zaten sürüyor")
+        syncQueue.clear(); syncQueue.addAll(kinds); syncResults.clear()
+        ui { listener.onStatus("Senkronize ediliyor…") }
+        nextHistory()
+    }
+
+    private fun nextHistory() {
+        main.removeCallbacks(syncTimeout)
+        val h = syncQueue.poll()
+        syncing = h
+        if (h == null) {
+            val res = syncResults.toMap()
+            ui { listener.onSyncDone(res); listener.onStatus("Bağlı") }
+            return
+        }
+        history.reset()
+        send(YcProtocol.requestHistory(h), "${h.label} geçmişi isteği")
+        main.postDelayed(syncTimeout, 15_000)
+    }
+
+    private fun tz() = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong()
 
     /** Saatin beklediği onaylar ve çok paketli geçmiş aktarımı. */
     private fun handleProtocol(p: YcProtocol.Packet) {
@@ -162,33 +197,35 @@ class WatchClient(private val context: Context, private val listener: Listener) 
             is YcProtocol.Packet.MeasureResult -> {
                 send(YcProtocol.ack(YcProtocol.TYPE_MEASURE_RESULT), "Ölçüm sonucu onayı")
                 log("Ölçüm bitti: ${p.meaning}")
-                if (p.type == YcProtocol.MEASURE_BLOOD_PRESSURE && p.result == 1) requestBloodPressureHistory()
+                if (p.result == 1) syncAll(listOf(YcProtocol.History.BLOOD))
             }
             is YcProtocol.Packet.HistoryHeader -> {
                 history.reset()
+                val h = YcProtocol.History.byRequest(p.dataType)
                 if (!p.hasData) {
-                    log("Tansiyon geçmişi boş")
-                    ui { listener.onBloodPressure(emptyList()) }
-                } else log("Tansiyon geçmişi: ${p.records} kayıt geliyor")
+                    log("${h?.label} geçmişi boş")
+                    if (h != null && h == syncing) nextHistory()
+                } else {
+                    log("${h?.label} geçmişi: ${p.records} kayıt geliyor")
+                    main.removeCallbacks(syncTimeout)
+                    main.postDelayed(syncTimeout, 60_000)
+                }
             }
             is YcProtocol.Packet.HistoryData -> history.add(p.payload)
             is YcProtocol.Packet.HistoryEnd -> {
                 val data = history.finish(p)
+                val h = syncing
                 if (data == null) {
                     send(YcProtocol.ack(YcProtocol.TYPE_HISTORY_END, 4), "Geçmiş hatalı (CRC)")
                 } else {
                     send(YcProtocol.ack(YcProtocol.TYPE_HISTORY_END, 0), "Geçmiş alındı onayı")
-                    val tz = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong()
-                    val recs = YcProtocol.parseBpRecords(data, tz)
-                    ui { listener.onBloodPressure(recs) }
+                    if (h != null) syncResults[h] = YcProtocol.parseHistory(h, data, tz())
                 }
+                nextHistory()
             }
             else -> Unit
         }
     }
-
-    fun requestBloodPressureHistory() =
-        send(YcProtocol.requestBloodPressureHistory(), "Tansiyon geçmişi isteği")
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
@@ -197,6 +234,7 @@ class WatchClient(private val context: Context, private val listener: Listener) 
                 if (!g.requestMtu(YcProtocol.MTU)) g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 isReady = false
+                main.post { main.removeCallbacks(syncTimeout); syncing = null; syncQueue.clear() }
                 synchronized(ops) { ops.clear(); busy = false }
                 ui { listener.onStatus("Bağlantı koptu (status=$status)") }
                 g.close()

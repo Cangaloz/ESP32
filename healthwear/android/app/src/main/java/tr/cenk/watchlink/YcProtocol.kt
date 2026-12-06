@@ -39,6 +39,23 @@ object YcProtocol {
 
     const val MEASURE_BLOOD_PRESSURE = 1
 
+    /** Geçmiş türleri: istek tipi (yanıt başlığı da bu tiple gelir) ve veri bloğu tipi. */
+    enum class History(val requestType: Int, val dataType: Int, val label: String) {
+        SPORT(0x0502, 0x0511, "adım"),
+        SLEEP(0x0504, 0x0513, "uyku"),
+        HEART(0x0506, 0x0515, "nabız"),
+        BLOOD(0x0508, 0x0517, "tansiyon"),
+        SPO2(0x051A, 0x0522, "SpO2"),
+        TEMP(0x051E, 0x0526, "ateş");
+
+        companion object {
+            fun byRequest(t: Int) = entries.firstOrNull { it.requestType == t }
+            fun byData(t: Int) = entries.firstOrNull { it.dataType == t }
+        }
+    }
+
+    fun requestHistory(h: History): ByteArray = frame(h.requestType, ByteArray(0))
+
     /** Saatteki zaman damgaları 2000-01-01'den itibaren yerel saniye. */
     private const val EPOCH_2000 = 946684800L
 
@@ -77,7 +94,60 @@ object YcProtocol {
 
     fun ack(dataType: Int, code: Int = 0): ByteArray = frame(dataType, byteArrayOf(code.toByte()))
 
-    fun requestBloodPressureHistory(): ByteArray = frame(TYPE_HISTORY_BLOOD, ByteArray(0))
+    fun requestBloodPressureHistory(): ByteArray = requestHistory(History.BLOOD)
+
+    private fun u8(d: ByteArray, i: Int) = d[i].toInt() and 0xFF
+    private fun u16(d: ByteArray, i: Int) = u8(d, i) or (u8(d, i + 1) shl 8)
+    private fun u32(d: ByteArray, i: Int) = (u16(d, i).toLong()) or (u16(d, i + 2).toLong() shl 16)
+    /** Saat zamanı (2000'den yerel saniye) -> epoch ms. */
+    fun watchTime(d: ByteArray, i: Int, tz: Long) = (u32(d, i) + EPOCH_2000) * 1000 - tz
+
+    /** Kalıcı kayıt için ortak biçim. [time] + [kind] tekildir. */
+    data class Sample(val kind: History, val time: Long, val a: Int, val b: Int = 0, val c: Int = 0, val d: Int = 0)
+
+    /**
+     * Birleşik geçmiş verisini kayıtlara çevirir (HealthWear DataUnpack.unpackHealthData).
+     * SPORT: a=adım b=mesafe c=kalori d=bitiş-başlangıç (sn)
+     * SLEEP: a=derin(sn) b=hafif(sn) c=REM(sn) d=bitiş-başlangıç (sn)
+     * HEART: a=nabız b=mod | BLOOD: a=sistolik b=diastolik c=nabız d=mod(2=manşon)
+     * SPO2: a=değer b=tür | TEMP: a=tam kısım b=ondalık kısım c=tür
+     */
+    fun parseHistory(h: History, d: ByteArray, tz: Long): List<Sample> {
+        val out = mutableListOf<Sample>()
+        var i = 0
+        fun fixed(size: Int, f: (Int) -> Sample) {
+            while (i + size <= d.size) { out += f(i); i += size }
+        }
+        when (h) {
+            History.SPORT -> fixed(14) { k ->
+                val st = watchTime(d, k, tz)
+                Sample(h, st, u16(d, k + 8), u16(d, k + 10), u16(d, k + 12), ((watchTime(d, k + 4, tz) - st) / 1000).toInt())
+            }
+            History.HEART -> fixed(6) { k -> Sample(h, watchTime(d, k, tz), u8(d, k + 5), u8(d, k + 4)) }
+            History.BLOOD -> fixed(8) { k ->
+                Sample(h, watchTime(d, k, tz), u8(d, k + 5), u8(d, k + 6), u8(d, k + 7), u8(d, k + 4))
+            }
+            History.SPO2 -> fixed(6) { k -> Sample(h, watchTime(d, k, tz), u8(d, k + 5), u8(d, k + 4)) }
+            History.TEMP -> fixed(7) { k -> Sample(h, watchTime(d, k, tz), u8(d, k + 5), u8(d, k + 6), u8(d, k + 4)) }
+            History.SLEEP -> while (i + 20 <= d.size) {
+                val blockLen = u16(d, i + 2)
+                val st = watchTime(d, i + 4, tz)
+                val en = watchTime(d, i + 8, tz)
+                val newFormat = u16(d, i + 12) == 0xFFFF
+                val deep: Int; val light: Int; val rem: Int
+                if (newFormat) {
+                    rem = u16(d, i + 14); deep = u16(d, i + 16); light = u16(d, i + 18)
+                } else {
+                    rem = 0; deep = u16(d, i + 16) * 60; light = u16(d, i + 18) * 60
+                }
+                out += Sample(h, st, deep, light, rem, ((en - st) / 1000).toInt())
+                if (blockLen < 20) break
+                // HealthWear ile aynı: 20 bayt özet + (blockLen-20) baytlık 8'erli segmentler
+                i += 20 + ((blockLen - 20) / 8) * 8
+            }
+        }
+        return out
+    }
 
     data class BpRecord(
         val timeMillis: Long,
@@ -190,9 +260,9 @@ object YcProtocol {
         when {
             type == TYPE_MEASURE_RESULT && p.size >= 2 ->
                 return Packet.MeasureResult(p[0].toInt() and 0xFF, p[1].toInt() and 0xFF)
-            type == TYPE_HISTORY_BLOOD ->
+            History.byRequest(type) != null ->
                 return Packet.HistoryHeader(type, p.size > 9, if (p.size >= 2) u16(0) else 0)
-            type == TYPE_HISTORY_BLOOD_DATA -> return Packet.HistoryData(type, p)
+            History.byData(type) != null -> return Packet.HistoryData(type, p)
             type == TYPE_HISTORY_END && p.size >= 6 -> return Packet.HistoryEnd(u16(0), u16(2), u16(4))
         }
         if (type == TYPE_DEVICE_INFO && p.size >= 8) {

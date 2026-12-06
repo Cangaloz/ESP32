@@ -147,5 +147,22 @@ HealthWear senkrondan sonra geçmişi saatten siler (`DataSyncUtils.java:277`, H
 | Bitiş | saat → uygulama | 0x0580 | `[paket LE16][bayt LE16][CRC16 LE16]` (CRC birleşik veri üzerinden) |
 | Bitiş onayı | uygulama → saat | 0x0580 | `[0]` tamam, `[4]` CRC hatası |
 
-Kayıt (8 bayt): `[zaman LE32: 2000-01-01'den yerel saniye][pompa][sistolik][diastolik][nabız]`
+Kayıt (8 bayt): `[zaman LE32: 2000-01-01'den yerel saniye][mod][sistolik][diastolik][nabız]`
+Mod: `2` = manşonlu "hassas" ölçüm (HealthWear `blood_item_accurate` simgesi, `BloodPressureHisListAdapter.java:43`), diğer = "normal". Cihazda manşonlu ölçüm `2` olarak geldi.
 Kaynak: `BloodPressureMeasureActivity`, `YCBTClientImpl.packetDevControlHandle / packetHealthHandle`, `DataUnpack.unpackHealthData` case 8.
+
+
+## 6. Diğer geçmiş türleri (koddan; cihazda henüz doğrulanmadı)
+Hepsi tansiyonla aynı akış: istek (boş payload) → aynı tiple başlık → veri blokları → `0x0580` bitiş + CRC → `0x0580 [0]` onay.
+Zaman alanları 2000-01-01'den yerel saniye (LE32).
+
+| Tür | İstek | Veri bloğu | Kayıt |
+|---|---|---|---|
+| Adım/spor | 0x0502 | 0x0511 | 14 B: başlangıç, bitiş, adım LE16, mesafe LE16, kalori LE16 |
+| Uyku | 0x0504 | 0x0513 | Blok: `[2 B][blok uzunluğu LE16][başlangıç][bitiş][derinSayı LE16][hafifSayı LE16][derin LE16][hafif LE16]` + 8 B segmentler `[tür][zaman LE32][süre LE24 sn]` (tür 0xF4 = uyanık). derinSayı=0xFFFF ise yeni biçim: `[REM][derin][hafif]` saniye; değilse derin/hafif dakika |
+| Nabız | 0x0506 | 0x0515 | 6 B: zaman, mod, nabız |
+| Tansiyon | 0x0508 | 0x0517 | 8 B (yukarıda) |
+| SpO2 | 0x051A | 0x0522 | 6 B: zaman, tür, değer |
+| Ateş | 0x051E | 0x0526 | 7 B: zaman, tür, tam, ondalık (HealthWear "tam.ondalık" metni olarak okur) |
+
+Kaynak: `DataUnpack.unpackHealthData` case 2/4/6/8/26/30, `CMD.KEY_Health`.

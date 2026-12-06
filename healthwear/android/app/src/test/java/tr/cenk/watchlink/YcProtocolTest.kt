@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
+import tr.cenk.watchlink.YcProtocol.History as H
 
 class YcProtocolTest {
     private fun bytes(hex: String): ByteArray =
@@ -117,5 +118,47 @@ class YcProtocolTest {
     fun emptyHistoryHeaderHasNoData() {
         val p = YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_HISTORY_BLOOD, byteArrayOf(0)))
         assertEquals(false, (p as YcProtocol.Packet.HistoryHeader).hasData)
+    }
+
+    private fun le32(v: Long) = byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte())
+    private fun le16(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte())
+
+    @Test
+    fun parsesSportHeartSpo2Temp() {
+        val t = 1000L // 2000-01-01 00:16:40 yerel
+        val sport = le32(t) + le32(t + 600) + le16(1234) + le16(900) + le16(55)
+        YcProtocol.parseHistory(H.SPORT, sport, 0).single().let {
+            assertEquals((t + 946684800L) * 1000, it.time)
+            assertEquals(1234, it.a); assertEquals(900, it.b); assertEquals(55, it.c); assertEquals(600, it.d)
+        }
+        val heart = le32(t) + byteArrayOf(0, 72) + le32(t + 60) + byteArrayOf(1, 80)
+        assertEquals(listOf(72, 80), YcProtocol.parseHistory(H.HEART, heart, 0).map { it.a })
+        assertEquals(97, YcProtocol.parseHistory(H.SPO2, le32(t) + byteArrayOf(0, 97), 0).single().a)
+        YcProtocol.parseHistory(H.TEMP, le32(t) + byteArrayOf(0, 36, 6), 0).single().let {
+            assertEquals(36, it.a); assertEquals(6, it.b)
+        }
+    }
+
+    @Test
+    fun parsesSleepOldAndNewFormat() {
+        val st = 2000L; val en = st + 8 * 3600
+        val seg = byteArrayOf(0xF1.toByte()) + le32(st) + byteArrayOf(0x10, 0x0E, 0) // 1 segment (8 bayt)
+        val old = byteArrayOf(0xAF.toByte(), 0xFA.toByte()) + le16(28) + le32(st) + le32(en) +
+            le16(3) + le16(4) + le16(90) + le16(300) + seg
+        val new = byteArrayOf(0xAF.toByte(), 0xFA.toByte()) + le16(20) + le32(st + 86400) + le32(en + 86400) +
+            le16(0xFFFF) + le16(1800) + le16(5400) + le16(18000)
+        val r = YcProtocol.parseHistory(H.SLEEP, old + new, 0)
+        assertEquals(2, r.size)
+        assertEquals(90 * 60, r[0].a); assertEquals(300 * 60, r[0].b); assertEquals(0, r[0].c); assertEquals(8 * 3600, r[0].d)
+        assertEquals(5400, r[1].a); assertEquals(18000, r[1].b); assertEquals(1800, r[1].c)
+    }
+
+    @Test
+    fun historyHeadersAreRecognisedForAllKinds() {
+        for (h in H.entries) {
+            val p = YcProtocol.parse(YcProtocol.frame(h.requestType, ByteArray(10)))
+            assertTrue(h.name, p is YcProtocol.Packet.HistoryHeader)
+            assertTrue(h.name, YcProtocol.parse(YcProtocol.frame(h.dataType, ByteArray(4))) is YcProtocol.Packet.HistoryData)
+        }
     }
 }

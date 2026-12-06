@@ -19,6 +19,7 @@ import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import tr.cenk.watchlink.YcProtocol.History as H
 
 /** Tek ekranlı, internet izni olmayan basit saat istemcisi. */
 @SuppressLint("MissingPermission", "SetTextI18n")
@@ -29,6 +30,8 @@ class MainActivity : Activity(), WatchClient.Listener {
     private lateinit var info: TextView
     private lateinit var heart: TextView
     private lateinit var bp: TextView
+    private lateinit var summary: TextView
+    private val store by lazy { SampleStore(applicationContext) }
     private val dateFmt = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault())
     private lateinit var log: TextView
     private lateinit var logScroll: ScrollView
@@ -40,6 +43,7 @@ class MainActivity : Activity(), WatchClient.Listener {
         super.onCreate(savedInstanceState)
         client = WatchClient(applicationContext, this)
         setContentView(buildUi())
+        refreshSummary()
         if (hasPermissions()) autoConnect() else requestPermissions(requiredPermissions(), 1)
     }
 
@@ -111,6 +115,8 @@ class MainActivity : Activity(), WatchClient.Listener {
         root.addView(heart)
         bp = TextView(this).apply { textSize = 16f; text = "Tansiyon: —" }
         root.addView(bp)
+        summary = TextView(this).apply { textSize = 15f }
+        root.addView(summary)
 
         fun row(vararg buttons: Pair<String, () -> Unit>, needsReady: Boolean) =
             LinearLayout(this).apply {
@@ -136,7 +142,7 @@ class MainActivity : Activity(), WatchClient.Listener {
         )
         row(
             // Not: Bu saat telefondan ölçüm başlatmayı desteklemiyor (0x032F -> FC). Ölçüm saatin menüsünden yapılır.
-            "Tansiyon geçmişi" to { client.requestBloodPressureHistory() },
+            "Senkronize et" to { client.syncAll() },
             needsReady = true,
         )
         row(
@@ -188,15 +194,34 @@ class MainActivity : Activity(), WatchClient.Listener {
         }
     }
 
-    override fun onBloodPressure(records: List<YcProtocol.BpRecord>) {
-        if (records.isEmpty()) { bp.text = "Tansiyon: kayıt yok"; return }
-        val sorted = records.sortedBy { it.timeMillis }
-        val last = sorted.last()
-        bp.text = "Tansiyon: ${last.systolic}/${last.diastolic}  nabız ${last.heartRate}  (${dateFmt.format(Date(last.timeMillis))})"
-        onLog("Tansiyon geçmişi (${records.size} kayıt):")
-        sorted.takeLast(20).forEach {
-            onLog("  ${dateFmt.format(Date(it.timeMillis))}  ${it.systolic}/${it.diastolic}  nabız ${it.heartRate}  [pompa=${it.inflated}]")
+    override fun onSyncDone(results: Map<YcProtocol.History, List<YcProtocol.Sample>>) {
+        val all = results.values.flatten()
+        val added = store.insert(all)
+        onLog("Senkron bitti: ${all.size} kayıt geldi, $added yeni (toplam ${store.count()})")
+        results.forEach { (h, list) -> if (list.isNotEmpty()) onLog("  ${h.label}: ${list.size}") }
+        refreshSummary()
+    }
+
+    private fun refreshSummary() {
+        store.latest(H.BLOOD).firstOrNull()?.let {
+            val mode = if (it.d == 2) "manşon" else "normal"
+            bp.text = "Tansiyon: ${it.a}/${it.b}  nabız ${it.c}  [$mode]  (${dateFmt.format(Date(it.time))})"
         }
+        val startOfDay = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val steps = store.since(H.SPORT, startOfDay).sumOf { it.a }
+        val lines = mutableListOf("Bugün adım: $steps")
+        store.latest(H.SLEEP).firstOrNull()?.let {
+            fun hm(sec: Int) = "%d sa %02d dk".format(sec / 3600, sec / 60 % 60)
+            lines += "Son uyku (${dateFmt.format(Date(it.time))}): derin ${hm(it.a)}, hafif ${hm(it.b)}" +
+                (if (it.c > 0) ", REM ${hm(it.c)}" else "")
+        }
+        store.latest(H.HEART).firstOrNull()?.let { lines += "Son nabız: ${it.a} (${dateFmt.format(Date(it.time))})" }
+        store.latest(H.SPO2).firstOrNull()?.let { lines += "Son SpO2: %${it.a} (${dateFmt.format(Date(it.time))})" }
+        store.latest(H.TEMP).firstOrNull()?.let { lines += "Son ateş: ${it.a}.${it.b} °C (${dateFmt.format(Date(it.time))})" }
+        summary.text = lines.joinToString("\n")
     }
 
     override fun onHeartRate(bpm: Int) {
