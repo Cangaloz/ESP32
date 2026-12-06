@@ -1,0 +1,84 @@
+# HealthWear (com.yucheng.HealthWear) — İlk Analiz Raporu
+
+- **Sürüm:** 1.1.96 (versionCode 2026112114), APKPure XAPK
+- **XAPK SHA-256:** `89154f0a1ca3928276afc5926f0bca5f01468ac5d6a75705663bd6e5ad36fab8`
+- **Araç:** jadx 1.5.3 (23.157 sınıf, 145 sınıf hatalı dekompile — analiz için sorun değil)
+- **Durum:** Statik analiz. Gerçek saatle henüz test edilmedi.
+
+## 1. Bloatware / spamware bulguları
+
+### Reklam SDK'ları
+| SDK | Kanıt |
+|---|---|
+| Google Mobile Ads (AdMob) | `com.google.android.gms.ads` (523 sınıf); AppOpen, Interstitial, Rewarded, Native, Banner |
+| DeepAdx (Çin reklam ağı) | `com.deepadx` (96 sınıf), `sdk.deepadx.com`, `oss.deepadx.com` |
+| Açılış reklamı | `SplashAdActivity`, `SplashAdapter`, `InterstitialAdapter` |
+| Android Privacy Sandbox | `ACCESS_ADSERVICES_AD_ID / ATTRIBUTION / CUSTOM_AUDIENCE / TOPICS`, `AD_ID` |
+
+### Analitik / takip
+| SDK | Kanıt |
+|---|---|
+| Umeng (Alibaba) analitik + push | `com.umeng` (318), `com.efs` (362, Umeng APM); `ulogs.umeng.com`, `errnewlog.umeng.com`, `utoken.umeng.com` ... |
+| Firebase Analytics / Measurement | `com.google.firebase.analytics`, `gms.measurement` (407) |
+| Facebook SDK (App Events) | `com.facebook.appevents` (109) |
+| Baidu Location | `com.baidu.location` |
+| JPush | `com.zqh.permission.JPUSH_MESSAGE` |
+| Tencent / WeChat / QQ / Weibo paylaşım | `com.tencent.*`, `com.sina.weibo` |
+| Install Referrer | `BIND_GET_INSTALL_REFERRER_SERVICE` |
+
+### Bağlandığı sunucular (kodda geçen)
+- Üretici: `web-api.ycaviation.com`, `staticpage.ycaviation.com`, `weather-api.ycaviation.com`, `app.storage.ycaviation.com`
+- Diğer: `api.aitis.co`, `www.kangyuanai.com`
+- Umeng, DeepAdx, Facebook ve Google sunucuları (yukarıda)
+
+### Hassas izinler
+`ACCESS_BACKGROUND_LOCATION`, `READ_SMS`, `RECEIVE_SMS`, `READ_CALL_LOG`, `READ_CONTACTS`, `READ_PHONE_STATE`, `ANSWER_PHONE_CALLS`, `CALL_PHONE`, `CAMERA`, `READ/WRITE_EXTERNAL_STORAGE`
+
+SMS, arama ve rehber izinlerinin bir kısmı, gelen arama ve SMS'i saate bildirim olarak iletmek için kullanılıyor gibi görünüyor (`MSmsReceiver`, `NotificationMonitor`). Bu verilerin sunucuya da gidip gitmediği henüz incelenmedi.
+
+**Özet:** Bir saat yardımcı uygulaması için reklam ve takip yükü ağır. "Bloatware/spamware" izleniminiz kodla destekleniyor. 3+ reklam/izleme ağı, açılış ve geçiş reklamları var.
+
+## 2. BLE protokolü (YCBT SDK, `com.yucheng.ycbtsdk`)
+
+### GATT
+| Rol | UUID |
+|---|---|
+| Ana servis | `be940000-7333-be46-b7ae-689e71722bd5` |
+| Yazma (komut) | `be940001-...` |
+| Notify (yanıt) | `be940002-...` |
+| Yazma 2 (bazı tipler: 0x0A01, 0x0901) | `be940003-...` |
+| Alternatif: Nordic UART | `6e400001/2/3-b5a3-f393-e0a9-e50e24dcca9e` |
+| Alternatif: JieLi çipi | `0000ae00` / `ae01` (yazma) / `ae02` (notify) |
+| OTA | Nordic DFU `fe59`, Realtek `5265616C-...` |
+
+Saatin hangi çip ailesini kullandığı (YC native, Nordic UART ya da JieLi) bağlanınca servis listesinden anlaşılır.
+
+### Paket formatı (`YCBTClientImpl.sendData2Device`)
+```
+[0] grup (dataType >> 8)
+[1] anahtar (dataType & 0xFF)
+[2] toplam uzunluk LSB   (= payload + 6)
+[3] toplam uzunluk MSB
+[4..n-3] payload
+[n-2] CRC16 LSB
+[n-1] CRC16 MSB
+```
+CRC16: Nordic `crc16_compute` (CCITT, başlangıç 0xFFFF), başlık + payload üzerinden.
+
+### Komut grupları (`CMD.java`)
+`1=Setting, 2=Get, 3=AppControl, 4=DevControl, 5=Health, 6=Real, 7=Collect, 8=Factory, 9=Dial, 10=OtaDevice`
+
+### Örnek komutlar (hesaplanmış; cihazda doğrulanmadı)
+| Komut | dataType | Payload | Çerçeve |
+|---|---|---|---|
+| Cihaz bilgisi | 0x0200 | `47 43` ("GC") | `02 00 08 00 47 43 6f ec` |
+| Saati bul | 0x0300 | `01 05 02` | `03 00 09 00 01 05 02 b7 69` |
+| Saat ayarla | 0x0100 | yıl(LE16) ay gün sa dk sn haftagünü(Pzt=0) | 2026-12-06 15:40:00 Paz → `01 00 0e 00 ea 07 0c 06 0f 28 00 06 50 1b` |
+
+Diğer anahtarların tam listesi: `com/yucheng/ycbtsdk/core/CMD.java`. Gelen veriyi çözme: `core/DataUnpack.java`.
+
+## 3. Sonraki adımlar
+1. Saati bir BLE tarayıcıyla (nRF Connect) tarayıp hangi servisin açık olduğunu görmek.
+2. Python + `bleak` ile küçük bir test istemcisi: bağlan → `getDeviceInfo` → `settingTime` → `findDevice`. Bu adım CRC ve formatı doğrular.
+3. Adım, nabız, uyku ve SpO2 geçmiş verisinin (`Health` grubu, `DataUnpack`) çözülmesi.
+4. Kotlin ile, internet izni olmayan sade Android uygulaması.
