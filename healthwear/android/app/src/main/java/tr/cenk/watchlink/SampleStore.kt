@@ -49,6 +49,8 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "watchlink.db", 
     fun since(kind: History, fromMillis: Long): List<Sample> =
         query("kind = ? AND time >= ?", arrayOf(kind.name, fromMillis.toString()), "time ASC", null)
 
+    fun all(): List<Sample> = query("1 = 1", emptyArray(), "time ASC", null)
+
     fun count(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM samples", null).use {
         if (it.moveToFirst()) it.getInt(0) else 0
     }

@@ -19,6 +19,8 @@ import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import tr.cenk.watchlink.YcProtocol.History as H
 
 /** Tek ekranlı, internet izni olmayan basit saat istemcisi. */
@@ -32,6 +34,8 @@ class MainActivity : Activity(), WatchClient.Listener {
     private lateinit var bp: TextView
     private lateinit var summary: TextView
     private val store by lazy { SampleStore(applicationContext) }
+    private val hc by lazy { HealthConnectExporter(applicationContext) }
+    private val scope = kotlinx.coroutines.MainScope()
     private val dateFmt = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault())
     private lateinit var log: TextView
     private lateinit var logScroll: ScrollView
@@ -48,6 +52,7 @@ class MainActivity : Activity(), WatchClient.Listener {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         client.disconnect()
         super.onDestroy()
     }
@@ -143,6 +148,7 @@ class MainActivity : Activity(), WatchClient.Listener {
         row(
             // Not: Bu saat telefondan ölçüm başlatmayı desteklemiyor (0x032F -> FC). Ölçüm saatin menüsünden yapılır.
             "Senkronize et" to { client.syncAll() },
+            "Health Connect" to { connectHealth() },
             needsReady = true,
         )
         row(
@@ -200,6 +206,48 @@ class MainActivity : Activity(), WatchClient.Listener {
         onLog("Senkron bitti: ${all.size} kayıt geldi, $added yeni (toplam ${store.count()})")
         results.forEach { (h, list) -> if (list.isNotEmpty()) onLog("  ${h.label}: ${list.size}") }
         refreshSummary()
+        exportToHealth(all, quiet = true)
+    }
+
+    // ---- Health Connect ----
+
+    private val hcRequest = 2
+    private val hcContract by lazy {
+        androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()
+    }
+
+    /** İzin yoksa ister, varsa tüm kayıtlı veriyi aktarır. */
+    private fun connectHealth() {
+        if (!hc.isAvailable()) {
+            onLog("Health Connect bu telefonda yok veya güncel değil (Play Store'dan kurun/güncelleyin)")
+            return
+        }
+        scope.launch {
+            if (hc.grantedAll()) exportToHealth(store.all(), quiet = false)
+            else @Suppress("DEPRECATION") startActivityForResult(hcContract.createIntent(this@MainActivity, hc.permissions), hcRequest)
+        }
+    }
+
+    @Deprecated("Activity API")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != hcRequest) return
+        val granted = hcContract.parseResult(resultCode, data)
+        onLog("Health Connect izinleri: ${granted.size}/${hc.permissions.size}")
+        if (granted.isNotEmpty()) exportToHealth(store.all(), quiet = false)
+    }
+
+    private fun exportToHealth(samples: List<YcProtocol.Sample>, quiet: Boolean) {
+        if (samples.isEmpty() || !hc.isAvailable()) return
+        scope.launch {
+            try {
+                val n = hc.export(samples)
+                if (n > 0 || !quiet) onLog("Health Connect'e $n kayıt yazıldı")
+            } catch (e: Exception) {
+                if (!quiet) onLog("Health Connect hatası: ${e.message}")
+            }
+        }
     }
 
     private fun refreshSummary() {

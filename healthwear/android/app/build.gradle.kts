@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "tr.cenk.watchlink"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "tr.cenk.watchlink"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.5.1"
+        versionCode = 7
+        versionName = "0.6"
     }
 
     buildTypes {
@@ -34,5 +34,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("androidx.health.connect:connect-client:1.1.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
 }
