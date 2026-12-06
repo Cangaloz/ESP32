@@ -133,10 +133,20 @@ class YcProtocolTest {
         }
         val heart = le32(t) + byteArrayOf(0, 72) + le32(t + 60) + byteArrayOf(1, 80)
         assertEquals(listOf(72, 80), YcProtocol.parseHistory(H.HEART, heart, 0).map { it.a })
-        assertEquals(97, YcProtocol.parseHistory(H.SPO2, le32(t) + byteArrayOf(0, 97), 0).single().a)
-        YcProtocol.parseHistory(H.TEMP, le32(t) + byteArrayOf(0, 36, 6), 0).single().let {
-            assertEquals(36, it.a); assertEquals(6, it.b)
-        }
+    }
+
+    @Test
+    fun splitsAllRecordIntoKinds() {
+        val t = 1000L
+        // zaman, adım, nabız, sis, dia, SpO2, solunum, HRV, CVRR, ateş tam, ateş ondalık, yağ, yağ, şeker, 2 bayt dolgu
+        val rec = le32(t) + le16(500) + byteArrayOf(70, 120, 80, 97, 16, 45, 0, 36, 6, 0, 0, 0, 0, 0)
+        assertEquals(20, rec.size)
+        val r = YcProtocol.parseHistory(H.ALL, rec, 0).associateBy { it.kind }
+        assertEquals(97, r[H.SPO2]!!.a)
+        assertEquals(16, r[H.RESP]!!.a)
+        assertEquals(45, r[H.HRV]!!.a)
+        assertEquals(36, r[H.TEMP]!!.a); assertEquals(6, r[H.TEMP]!!.b)
+        assertEquals(null, r[H.SUGAR]) // 0 = ölçülmemiş
     }
 
     @Test
@@ -155,7 +165,7 @@ class YcProtocolTest {
 
     @Test
     fun historyHeadersAreRecognisedForAllKinds() {
-        for (h in H.entries) {
+        for (h in H.syncOrder) {
             val p = YcProtocol.parse(YcProtocol.frame(h.requestType, ByteArray(10)))
             assertTrue(h.name, p is YcProtocol.Packet.HistoryHeader)
             assertTrue(h.name, YcProtocol.parse(YcProtocol.frame(h.dataType, ByteArray(4))) is YcProtocol.Packet.HistoryData)

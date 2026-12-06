@@ -162,7 +162,7 @@ Zaman alanları 2000-01-01'den yerel saniye (LE32).
 | Uyku | 0x0504 | 0x0513 | Blok: `[2 B][blok uzunluğu LE16][başlangıç][bitiş][derinSayı LE16][hafifSayı LE16][derin LE16][hafif LE16]` + 8 B segmentler `[tür][zaman LE32][süre LE24 sn]` (tür 0xF4 = uyanık). derinSayı=0xFFFF ise yeni biçim: `[REM][derin][hafif]` saniye; değilse derin/hafif dakika |
 | Nabız | 0x0506 | 0x0515 | 6 B: zaman, mod, nabız |
 | Tansiyon | 0x0508 | 0x0517 | 8 B (yukarıda) |
-| SpO2 | 0x051A | 0x0522 | 6 B: zaman, tür, değer |
-| Ateş | 0x051E | 0x0526 | 7 B: zaman, tür, tam, ondalık (HealthWear "tam.ondalık" metni olarak okur) |
+| Tüm veriler | 0x0509 | 0x0518 | 20 B: zaman, adım LE16, nabız, sis, dia, SpO2, solunum, HRV, CVRR, ateş tam, ateş ondalık, yağ tam, yağ ondalık, kan şekeri, 2 B |
+| ~~SpO2~~ | ~~0x051A~~ | | **Bu saatte yanıt yok** (cihaz testi). HealthWear de istemiyor; SpO2/ateş/solunum/HRV/şeker `0x0509` içinden alınır (`DataSyncUtils.syncData`) |
 
 Kaynak: `DataUnpack.unpackHealthData` case 2/4/6/8/26/30, `CMD.KEY_Health`.

@@ -40,17 +40,29 @@ object YcProtocol {
     const val MEASURE_BLOOD_PRESSURE = 1
 
     /** Geçmiş türleri: istek tipi (yanıt başlığı da bu tiple gelir) ve veri bloğu tipi. */
+    /**
+     * Geçmiş türleri. [requestType] >= 0 olanlar saatten istenir (yanıt başlığı da bu tiple gelir),
+     * diğerleri yalnızca saklama türüdür (ALL kaydından türetilir).
+     * HealthWear de SpO2/ateşi ayrı istemez, ALL (0x0509) içinden alır (DataSyncUtils.syncData).
+     */
     enum class History(val requestType: Int, val dataType: Int, val label: String) {
         SPORT(0x0502, 0x0511, "adım"),
         SLEEP(0x0504, 0x0513, "uyku"),
         HEART(0x0506, 0x0515, "nabız"),
         BLOOD(0x0508, 0x0517, "tansiyon"),
-        SPO2(0x051A, 0x0522, "SpO2"),
-        TEMP(0x051E, 0x0526, "ateş");
+        ALL(0x0509, 0x0518, "tüm veriler"),
+        SPO2(-1, -1, "SpO2"),
+        TEMP(-1, -1, "ateş"),
+        RESP(-1, -1, "solunum"),
+        HRV(-1, -1, "HRV"),
+        SUGAR(-1, -1, "kan şekeri (ham)");
+
+        val requestable get() = requestType >= 0
 
         companion object {
-            fun byRequest(t: Int) = entries.firstOrNull { it.requestType == t }
-            fun byData(t: Int) = entries.firstOrNull { it.dataType == t }
+            val syncOrder get() = entries.filter { it.requestable }
+            fun byRequest(t: Int) = entries.firstOrNull { it.requestable && it.requestType == t }
+            fun byData(t: Int) = entries.firstOrNull { it.requestable && it.dataType == t }
         }
     }
 
@@ -110,7 +122,9 @@ object YcProtocol {
      * SPORT: a=adım b=mesafe c=kalori d=bitiş-başlangıç (sn)
      * SLEEP: a=derin(sn) b=hafif(sn) c=REM(sn) d=bitiş-başlangıç (sn)
      * HEART: a=nabız b=mod | BLOOD: a=sistolik b=diastolik c=nabız d=mod(2=manşon)
-     * SPO2: a=değer b=tür | TEMP: a=tam kısım b=ondalık kısım c=tür
+     * ALL (20 B): zaman, adım LE16, nabız, sis, dia, SpO2, solunum, HRV, CVRR, ateş tam, ateş ondalık,
+     *   yağ tam, yağ ondalık, kan şekeri -> SPO2(a), TEMP(a=tam b=ondalık), RESP(a), HRV(a), SUGAR(a ham)
+     *   kayıtlarına bölünür; 0 değerler (ölçülmemiş) atlanır.
      */
     fun parseHistory(h: History, d: ByteArray, tz: Long): List<Sample> {
         val out = mutableListOf<Sample>()
@@ -127,8 +141,16 @@ object YcProtocol {
             History.BLOOD -> fixed(8) { k ->
                 Sample(h, watchTime(d, k, tz), u8(d, k + 5), u8(d, k + 6), u8(d, k + 7), u8(d, k + 4))
             }
-            History.SPO2 -> fixed(6) { k -> Sample(h, watchTime(d, k, tz), u8(d, k + 5), u8(d, k + 4)) }
-            History.TEMP -> fixed(7) { k -> Sample(h, watchTime(d, k, tz), u8(d, k + 5), u8(d, k + 6), u8(d, k + 4)) }
+            History.ALL -> while (i + 20 <= d.size) {
+                val t = watchTime(d, i, tz)
+                fun add(kind: History, a: Int, b: Int = 0) { if (a > 0) out += Sample(kind, t, a, b) }
+                add(History.SPO2, u8(d, i + 9))
+                add(History.RESP, u8(d, i + 10))
+                add(History.HRV, u8(d, i + 11))
+                add(History.TEMP, u8(d, i + 13), u8(d, i + 14))
+                add(History.SUGAR, u8(d, i + 17))
+                i += 20
+            }
             History.SLEEP -> while (i + 20 <= d.size) {
                 val blockLen = u16(d, i + 2)
                 val st = watchTime(d, i + 4, tz)
@@ -145,6 +167,7 @@ object YcProtocol {
                 // HealthWear ile aynı: 20 bayt özet + (blockLen-20) baytlık 8'erli segmentler
                 i += 20 + ((blockLen - 20) / 8) * 8
             }
+            else -> Unit // SPO2/TEMP/... saklama türleri, doğrudan istenmez
         }
         return out
     }

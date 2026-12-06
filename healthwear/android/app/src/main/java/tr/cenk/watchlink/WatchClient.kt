@@ -168,7 +168,7 @@ class WatchClient(private val context: Context, private val listener: Listener) 
         nextHistory()
     }
 
-    fun syncAll(kinds: List<YcProtocol.History> = YcProtocol.History.entries) {
+    fun syncAll(kinds: List<YcProtocol.History> = YcProtocol.History.syncOrder) {
         if (syncing != null) return log("Senkron zaten sürüyor")
         syncQueue.clear(); syncQueue.addAll(kinds); syncResults.clear()
         ui { listener.onStatus("Senkronize ediliyor…") }
@@ -212,6 +212,13 @@ class WatchClient(private val context: Context, private val listener: Listener) 
                 }
             }
             is YcProtocol.Packet.HistoryData -> history.add(p.payload)
+            is YcProtocol.Packet.Error -> {
+                val h = syncing
+                if (h != null && p.dataType == h.requestType) {
+                    log("${h.label}: saat desteklemiyor (${p.meaning}), atlanıyor")
+                    nextHistory()
+                }
+            }
             is YcProtocol.Packet.HistoryEnd -> {
                 val data = history.finish(p)
                 val h = syncing
@@ -219,7 +226,8 @@ class WatchClient(private val context: Context, private val listener: Listener) 
                     send(YcProtocol.ack(YcProtocol.TYPE_HISTORY_END, 4), "Geçmiş hatalı (CRC)")
                 } else {
                     send(YcProtocol.ack(YcProtocol.TYPE_HISTORY_END, 0), "Geçmiş alındı onayı")
-                    if (h != null) syncResults[h] = YcProtocol.parseHistory(h, data, tz())
+                    if (h != null) YcProtocol.parseHistory(h, data, tz()).groupBy { it.kind }
+                        .forEach { (k, v) -> syncResults[k] = v }
                 }
                 nextHistory()
             }
