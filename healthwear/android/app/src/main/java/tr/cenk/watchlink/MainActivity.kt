@@ -280,6 +280,9 @@ class MainActivity : Activity(), WatchClient.Listener {
         val added = store.insert(all)
         onLog("Senkron bitti: ${all.size} kayıt geldi, $added yeni (toplam ${store.count()})")
         results.forEach { (h, list) -> if (list.isNotEmpty()) onLog("  ${h.label}: ${list.size}") }
+        results[H.SLEEP]?.takeLast(6)?.forEach { b ->
+            onLog("  uyku bloğu ${dateFmt.format(Date(b.time))} +${hm(b.d)}: derin ${hm(b.a)}, hafif ${hm(b.b)}, REM ${hm(b.c)}")
+        }
         refreshSummary()
         exportToHealth(all, quiet = true)
     }
@@ -325,6 +328,39 @@ class MainActivity : Activity(), WatchClient.Listener {
         }
     }
 
+    private fun hm(sec: Int) = "%d sa %02d dk".format(sec / 3600, sec / 60 % 60)
+
+    /**
+     * HealthWear gibi: bir günün uykusu = önceki gün 20:00 ile o gün 20:00 arasında başlayan tüm bloklar
+     * (SleepUtil.isTodaySleep). Son bloğun düştüğü gün gösterilir.
+     */
+    private fun sleepSummary(): String? {
+        val last = store.latest(H.SLEEP).firstOrNull() ?: return null
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = last.time }
+        if (cal.get(java.util.Calendar.HOUR_OF_DAY) >= 20) cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 20); cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
+        val to = cal.timeInMillis
+        val from = to - 24 * 3600_000L
+        val blocks = store.between(H.SLEEP, from, to)
+        val deep = blocks.sumOf { it.a }; val light = blocks.sumOf { it.b }; val rem = blocks.sumOf { it.c }
+        val stages = store.between(H.SLEEP_STAGE, from, to)
+        val awake = stages.filter { it.a == 4 }.sumOf { it.b }
+        val nap = stages.filter { it.a == 5 }.sumOf { it.b }
+        val day = SimpleDateFormat("dd.MM", Locale.getDefault()).format(Date(to))
+        val times = blocks.joinToString(", ") { b ->
+            "${timeOnly.format(Date(b.time))}–${timeOnly.format(Date(b.time + b.d * 1000L))}"
+        }
+        return buildString {
+            append("Uyku $day: toplam ${hm(deep + light + rem)} (${blocks.size} blok: $times)\n")
+            append("  derin ${hm(deep)}, hafif ${hm(light)}, REM ${hm(rem)}")
+            if (awake > 0) append(", uyanık ${hm(awake)}")
+            if (nap > 0) append(", şekerleme ${hm(nap)}")
+        }
+    }
+
+    private val timeOnly = SimpleDateFormat("HH:mm", Locale.getDefault())
+
     private fun refreshSummary() {
         store.latest(H.BLOOD).firstOrNull()?.let {
             val mode = if (it.d == 2) "manşon" else "normal"
@@ -336,11 +372,7 @@ class MainActivity : Activity(), WatchClient.Listener {
         }.timeInMillis
         val steps = store.since(H.SPORT, startOfDay).sumOf { it.a }
         val lines = mutableListOf("Bugün adım: $steps")
-        store.latest(H.SLEEP).firstOrNull()?.let {
-            fun hm(sec: Int) = "%d sa %02d dk".format(sec / 3600, sec / 60 % 60)
-            lines += "Son uyku (${dateFmt.format(Date(it.time))}): derin ${hm(it.a)}, hafif ${hm(it.b)}" +
-                (if (it.c > 0) ", REM ${hm(it.c)}" else "")
-        }
+        sleepSummary()?.let { lines += it }
         store.latest(H.HEART).firstOrNull()?.let { lines += "Son nabız: ${it.a} (${dateFmt.format(Date(it.time))})" }
         store.latest(H.SPO2).firstOrNull()?.let { lines += "Son SpO2: %${it.a} (${dateFmt.format(Date(it.time))})" }
         store.latest(H.TEMP).firstOrNull()?.let { lines += "Son ateş: ${it.a}.${it.b} °C (${dateFmt.format(Date(it.time))})" }

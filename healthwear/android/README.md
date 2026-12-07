@@ -37,3 +37,9 @@ HealthWear'ı durdurun (saat aynı anda tek uygulamaya bağlanır), WatchLink'i 
 ## v0.7.4
 - Saate yalnızca telefonda sesli/titreşimli uyarı veren bildirimler gider. Sistem ve şarj bildirimleri, sessiz bildirimler,
   "bir kez uyar" işaretli bildirimlerin güncellemeleri (ör. şarj yüzdesi) gönderilmez; kayıtta nedeni yazılır.
+
+## v0.8 — uyku
+- Yeni biçim (0xFFFF) uyku bloklarında derin/hafif/REM toplamları, HealthWear gibi dilimlerden hesaplanır.
+- Uyku dilimleri (derin, hafif, REM, uyanık, şekerleme) ayrı saklanır ve Health Connect'e aşama olarak yazılır.
+- Özet, HealthWear gibi önceki gün 20:00 – o gün 20:00 arasındaki tüm blokları toplar ve blok saatlerini gösterir.
+- Veritabanı v2: eski uyku kayıtları silinir, bir sonraki senkronda saatten yeniden okunur.

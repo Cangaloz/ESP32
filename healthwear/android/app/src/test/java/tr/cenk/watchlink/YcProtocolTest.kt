@@ -157,7 +157,10 @@ class YcProtocolTest {
             le16(3) + le16(4) + le16(90) + le16(300) + seg
         val new = byteArrayOf(0xAF.toByte(), 0xFA.toByte()) + le16(20) + le32(st + 86400) + le32(en + 86400) +
             le16(0xFFFF) + le16(1800) + le16(5400) + le16(18000)
-        val r = YcProtocol.parseHistory(H.SLEEP, old + new, 0)
+        val all = YcProtocol.parseHistory(H.SLEEP, old + new, 0)
+        val stage = all.single { it.kind == H.SLEEP_STAGE }
+        assertEquals(1, stage.a); assertEquals(3600, stage.b)
+        val r = all.filter { it.kind == H.SLEEP }
         assertEquals(2, r.size)
         assertEquals(90 * 60, r[0].a); assertEquals(300 * 60, r[0].b); assertEquals(0, r[0].c); assertEquals(8 * 3600, r[0].d)
         assertEquals(5400, r[1].a); assertEquals(18000, r[1].b); assertEquals(1800, r[1].c)
@@ -220,5 +223,21 @@ class YcProtocolTest {
         assertEquals("Sukru Gunes cig IIii OoCc", YcProtocol.watchText("Şükrü Güneş çiğ İIıi ÖöÇç"))
         val f = YcProtocol.message(YcProtocol.MSG_SMS, "Ayşe", "Görüşürüz")
         assertEquals("Ayse\u0000Gorusuruz\u0000", String(f, 5, f.size - 7, Charsets.UTF_8))
+    }
+
+    /** Yeni biçimde toplamlar başlıktan değil dilimlerden (HealthWear ile aynı). */
+    @Test
+    fun newFormatSleepTotalsComeFromSegments() {
+        val st = 5000L
+        fun seg(type: Int, start: Long, len: Int) =
+            byteArrayOf(type.toByte()) + le32(start) + byteArrayOf(len.toByte(), (len shr 8).toByte(), (len shr 16).toByte())
+        val segs = seg(0xF2, st, 1800) + seg(0xF1, st + 1800, 3600) + seg(0xF4, st + 5400, 600) +
+            seg(0xF3, st + 6000, 1200) + seg(0xF2, st + 7200, 2400)
+        val block = byteArrayOf(0xAF.toByte(), 0xFA.toByte()) + le16(20 + segs.size) + le32(st) + le32(st + 9600) +
+            le16(0xFFFF) + le16(1) + le16(2) + le16(3) + segs
+        val all = YcProtocol.parseHistory(H.SLEEP, block, 0)
+        val b = all.single { it.kind == H.SLEEP }
+        assertEquals(3600, b.a); assertEquals(4200, b.b); assertEquals(1200, b.c); assertEquals(9600, b.d)
+        assertEquals(listOf(2, 1, 4, 3, 2), all.filter { it.kind == H.SLEEP_STAGE }.map { it.a })
     }
 }

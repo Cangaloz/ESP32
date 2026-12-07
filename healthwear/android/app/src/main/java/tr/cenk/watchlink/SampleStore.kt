@@ -11,7 +11,7 @@ import tr.cenk.watchlink.YcProtocol.Sample
  * Saatten gelen kayıtları telefonda saklar. (tür, zaman) tekil olduğu için
  * saatin tekrar gönderdiği kayıtlar ikinci kez eklenmez.
  */
-class SampleStore(context: Context) : SQLiteOpenHelper(context, "watchlink.db", null, 1) {
+class SampleStore(context: Context) : SQLiteOpenHelper(context, "watchlink.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -20,7 +20,10 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "watchlink.db", 
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // v2: uyku toplamları dilimlerden hesaplanıyor; eski uyku kayıtları bir sonraki senkronda yeniden gelir.
+        if (oldVersion < 2) db.delete("samples", "kind = ?", arrayOf("SLEEP"))
+    }
 
     /** Yeni eklenen kayıt sayısını döner. */
     fun insert(samples: List<Sample>): Int {
@@ -48,6 +51,9 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "watchlink.db", 
 
     fun since(kind: History, fromMillis: Long): List<Sample> =
         query("kind = ? AND time >= ?", arrayOf(kind.name, fromMillis.toString()), "time ASC", null)
+
+    fun between(kind: History, fromMillis: Long, toMillis: Long): List<Sample> =
+        query("kind = ? AND time >= ? AND time < ?", arrayOf(kind.name, fromMillis.toString(), toMillis.toString()), "time ASC", null)
 
     fun all(): List<Sample> = query("1 = 1", emptyArray(), "time ASC", null)
 

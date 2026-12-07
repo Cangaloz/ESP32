@@ -51,6 +51,7 @@ class HealthConnectExporter(private val context: Context) {
     /** Yazılan kayıt sayısını döner. Geçersiz (aralık dışı) değerler atlanır. */
     suspend fun export(samples: List<Sample>): Int {
         val granted = client.permissionController.getGrantedPermissions()
+        stages = samples.filter { it.kind == History.SLEEP_STAGE }.sortedBy { it.time }
         val records = samples.mapNotNull { s ->
             try {
                 toRecord(s)?.takeIf { r -> HealthPermission.getWritePermission(r::class) in granted }
@@ -61,6 +62,28 @@ class HealthConnectExporter(private val context: Context) {
         records.chunked(500).forEach { client.insertRecords(it) }
         return records.size
     }
+
+    private var stages: List<Sample> = emptyList()
+
+    private fun stageType(mode: Int) = when (mode) {
+        1 -> SleepSessionRecord.STAGE_TYPE_DEEP
+        2 -> SleepSessionRecord.STAGE_TYPE_LIGHT
+        3 -> SleepSessionRecord.STAGE_TYPE_REM
+        4 -> SleepSessionRecord.STAGE_TYPE_AWAKE
+        else -> SleepSessionRecord.STAGE_TYPE_SLEEPING
+    }
+
+    /** Oturum aralığına düşen dilimler; Health Connect aralık dışı dilimi kabul etmez. */
+    private fun stagesFor(start: Instant, end: Instant): List<SleepSessionRecord.Stage> =
+        stages.mapNotNull { st ->
+            val s0 = maxOf(Instant.ofEpochMilli(st.time), start)
+            val s1 = minOf(Instant.ofEpochMilli(st.time + st.b * 1000L), end)
+            if (st.b <= 0 || !s1.isAfter(s0)) null else SleepSessionRecord.Stage(s0, s1, stageType(st.a))
+        }.fold(mutableListOf<SleepSessionRecord.Stage>()) { acc, st ->
+            // Çakışan dilimleri at (Health Connect çakışmaya izin vermez).
+            if (acc.isEmpty() || !st.startTime.isBefore(acc.last().endTime)) acc += st
+            acc
+        }
 
     private val device = Device(type = Device.TYPE_WATCH, manufacturer = "Spovan", model = "Electro Pro 2")
 
@@ -109,7 +132,7 @@ class HealthConnectExporter(private val context: Context) {
                 val end = t.plusSeconds(s.d.toLong())
                 SleepSessionRecord(
                     startTime = t, startZoneOffset = off, endTime = end, endZoneOffset = offset(end),
-                    metadata = meta(s), title = "WatchLink",
+                    metadata = meta(s), title = "WatchLink", stages = stagesFor(t, end),
                 )
             }
             else -> null

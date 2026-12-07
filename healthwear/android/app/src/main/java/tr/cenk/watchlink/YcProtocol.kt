@@ -57,7 +57,9 @@ object YcProtocol {
         TEMP(-1, -1, "ateş"),
         RESP(-1, -1, "solunum"),
         HRV(-1, -1, "HRV"),
-        SUGAR(-1, -1, "kan şekeri (ham)");
+        SUGAR(-1, -1, "kan şekeri (ham)"),
+        /** Uyku dilimi: a = tür (1 derin, 2 hafif, 3 REM, 4 uyanık, 5 şekerleme), b = süre (sn). */
+        SLEEP_STAGE(-1, -1, "uyku dilimi");
 
         val requestable get() = requestType >= 0
 
@@ -243,11 +245,26 @@ object YcProtocol {
                 val st = watchTime(d, i + 4, tz)
                 val en = watchTime(d, i + 8, tz)
                 val newFormat = u16(d, i + 12) == 0xFFFF
-                val deep: Int; val light: Int; val rem: Int
+                var deep: Int; var light: Int; var rem: Int
                 if (newFormat) {
                     rem = u16(d, i + 14); deep = u16(d, i + 16); light = u16(d, i + 18)
                 } else {
                     rem = 0; deep = u16(d, i + 16) * 60; light = u16(d, i + 18) * 60
+                }
+                // Dilimler: [tür][başlangıç u32][süre u24], 8 bayt (DataUnpack ile aynı).
+                val sums = IntArray(6)
+                var seg = i + 20
+                val segEnd = minOf(d.size, i + maxOf(blockLen, 20))
+                while (seg + 8 <= segEnd) {
+                    val mode = u8(d, seg) and 0x0F
+                    val len = u16(d, seg + 5) or (u8(d, seg + 7) shl 16)
+                    out += Sample(History.SLEEP_STAGE, watchTime(d, seg + 1, tz), mode, len)
+                    if (mode in 1..5) sums[mode] += len
+                    seg += 8
+                }
+                // HealthWear yeni biçimde toplamları dilimlerden hesaplıyor (HealthDataFilterKt.sleepTimeSummary).
+                if (newFormat && sums[1] + sums[2] + sums[3] > 0) {
+                    deep = sums[1]; light = sums[2]; rem = sums[3]
                 }
                 out += Sample(h, st, deep, light, rem, ((en - st) / 1000).toInt())
                 if (blockLen < 20) break
