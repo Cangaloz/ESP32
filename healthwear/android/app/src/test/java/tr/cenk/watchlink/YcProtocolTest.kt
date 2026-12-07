@@ -240,4 +240,25 @@ class YcProtocolTest {
         assertEquals(3600, b.a); assertEquals(4200, b.b); assertEquals(1200, b.c); assertEquals(9600, b.d)
         assertEquals(listOf(2, 1, 4, 3, 2), all.filter { it.kind == H.SLEEP_STAGE }.map { it.a })
     }
+
+    @Test
+    fun alarmAndReminderFrames() {
+        val weekdays = BooleanArray(7) { it < 5 }
+        assertEquals(0x9F, YcProtocol.dayMask(weekdays, true))
+        assertEquals("01 01 0C 00 01 00 07 1E 9F 00", YcProtocol.hex(YcProtocol.alarmAdd(7, 30, 0x9F).copyOfRange(0, 10)))
+        assertEquals("01 01 09 00 02 07 1E", YcProtocol.hex(YcProtocol.alarmDelete(7, 30).copyOfRange(0, 7)))
+        assertEquals("01 0F 0B 00 01 16 00 07 00", YcProtocol.hex(YcProtocol.doNotDisturb(true, 22 * 60, 7 * 60).copyOfRange(0, 9)))
+        assertEquals("01 05 10 00 09 00 0C 00 0D 1E 12 00 3C 9F",
+            YcProtocol.hex(YcProtocol.sedentary(540, 720, 810, 1080, 60, 0x9F).copyOfRange(0, 14)))
+        assertEquals("01 13 07 00 00", YcProtocol.hex(YcProtocol.raiseScreen(false).copyOfRange(0, 5)))
+    }
+
+    @Test
+    fun parsesAlarmListAndResult() {
+        val list = YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_ALARM, byteArrayOf(0, 5, 1, 0, 7, 30, 0x9F.toByte(), 0)))
+        assertEquals(YcProtocol.Packet.AlarmList(5, listOf(YcProtocol.Alarm(0, 7, 30, 0x9F, 0))), list)
+        val a = (list as YcProtocol.Packet.AlarmList).alarms[0]
+        assertTrue(a.enabled && a.day(0) && !a.day(5))
+        assertEquals(YcProtocol.Packet.AlarmResult(1, 0), YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_ALARM, byteArrayOf(1, 0))))
+    }
 }

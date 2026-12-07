@@ -45,11 +45,14 @@ class WatchClient(private val context: Context, private val listener: Listener) 
     fun note(text: String) = log(text)
     private val history = YcProtocol.HistoryAssembler()
 
-    fun connect(device: BluetoothDevice) {
+    /** [background] true: Android saat menzile girince kendisi bağlar (bekleme süresi yok, pil dostu). */
+    fun connect(device: BluetoothDevice, background: Boolean = false) {
         disconnect()
-        ui { listener.onStatus("Bağlanıyor: ${device.address}") }
-        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        ui { listener.onStatus(if (background) "Saat bekleniyor (otomatik bağlanacak)" else "Bağlanıyor: ${device.address}") }
+        gatt = device.connectGatt(context, background, callback, BluetoothDevice.TRANSPORT_LE)
     }
+
+    val isConnecting get() = gatt != null && !isReady
 
     fun disconnect() {
         isReady = false

@@ -24,10 +24,6 @@ class NotifyPrefs(context: Context) {
     val any get() = sms || apps || calls
 }
 
-/** Açık olan saat bağlantısı (MainActivity ayarlar). Uygulama kapalıyken iletim olmaz. */
-object WatchBus {
-    @Volatile var client: WatchClient? = null
-}
 
 /**
  * Telefondaki bildirimleri, kullanıcının açtığı türlere göre saate iletir.

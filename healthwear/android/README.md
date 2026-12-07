@@ -43,3 +43,13 @@ HealthWear'ı durdurun (saat aynı anda tek uygulamaya bağlanır), WatchLink'i 
 - Uyku dilimleri (derin, hafif, REM, uyanık, şekerleme) ayrı saklanır ve Health Connect'e aşama olarak yazılır.
 - Özet, HealthWear gibi önceki gün 20:00 – o gün 20:00 arasındaki tüm blokları toplar ve blok saatlerini gösterir.
 - Veritabanı v2: eski uyku kayıtları silinir, bir sonraki senkronda saatten yeniden okunur.
+
+## v0.9 — arka plan, grafikler, ayarlar
+- **Arka plan servisi** (`WatchService`, ön plan servisi, tür `connectedDevice`): bağlantı uygulama kapalıyken de sürer;
+  koparsa Android'in arka plan bağlanmasıyla saat menzile girince yeniden bağlanır; saatte bir senkron; telefon açılınca başlar.
+  "Uygulama kapalıyken de saate bağlı kal" kapatılırsa servis yalnızca uygulama ekranları açıkken çalışır.
+- **Grafikler** (kütüphanesiz): tansiyon, uyku (gece toplamı, derin/hafif/REM), günlük adım, son 24 saat nabız, SpO2; 7/30/90 gün.
+- **Ayarlar**: bildirim iletimi, alarmlar (saatten okunur; ekle/sil/aç-kapa), hareketsizlik hatırlatıcısı,
+  rahatsız etmeyin, bileği kaldırınca ekran, saat ayarı, pil kısıtlaması.
+- Alarm/hatırlatıcı komutları HealthWear kodundan (`settingAddAlarm`, `settingLongsite`, `settingNotDisturb`,
+  `settingRaiseScreen`); saatte henüz doğrulanmadı.

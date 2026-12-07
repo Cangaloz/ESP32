@@ -108,6 +108,54 @@ object YcProtocol {
     fun startMeasurement(start: Boolean, type: Int = MEASURE_BLOOD_PRESSURE): ByteArray =
         frame(TYPE_START_MEASURE, byteArrayOf(if (start) 1 else 0, type.toByte()))
 
+    // ---- alarm ve hatırlatıcılar (HealthWear YCBTClient.setting* komutlarından) ----
+
+    const val TYPE_ALARM = 0x0101
+    const val TYPE_SEDENTARY = 0x0105
+    const val TYPE_DND = 0x010F
+    const val TYPE_RAISE_SCREEN = 0x0113
+
+    /** Gün maskesi: bit0 Pazartesi … bit6 Pazar; bit7 = açık. */
+    fun dayMask(days: BooleanArray, enabled: Boolean): Int {
+        var m = if (enabled) 0x80 else 0
+        for (i in 0 until 7) if (days.getOrElse(i) { false }) m = m or (1 shl i)
+        return m
+    }
+
+    data class Alarm(val type: Int, val hour: Int, val minute: Int, val mask: Int, val snooze: Int) {
+        val enabled get() = mask and 0x80 != 0
+        fun day(i: Int) = mask and (1 shl i) != 0
+    }
+
+    fun alarmList(): ByteArray = frame(TYPE_ALARM, byteArrayOf(0))
+    fun alarmAdd(hour: Int, minute: Int, mask: Int): ByteArray =
+        frame(TYPE_ALARM, byteArrayOf(1, 0, hour.toByte(), minute.toByte(), mask.toByte(), 0))
+    fun alarmDelete(hour: Int, minute: Int): ByteArray =
+        frame(TYPE_ALARM, byteArrayOf(2, hour.toByte(), minute.toByte()))
+    /** HealthWear settingModfiyAlarm(eskiSaat, eskiDk, 1, yeniSaat, yeniDk, maske, 0). */
+    fun alarmModify(oldHour: Int, oldMinute: Int, hour: Int, minute: Int, mask: Int): ByteArray =
+        frame(TYPE_ALARM, byteArrayOf(3, oldHour.toByte(), oldMinute.toByte(), 1, hour.toByte(), minute.toByte(), mask.toByte(), 0))
+
+    /** Hareketsizlik: sabah ve öğleden sonra aralıkları, dakika cinsinden sıklık, gün maskesi (bit7 açık). */
+    fun sedentary(
+        amStart: Int, amEnd: Int, pmStart: Int, pmEnd: Int, intervalMin: Int, mask: Int,
+    ): ByteArray = frame(
+        TYPE_SEDENTARY,
+        byteArrayOf(
+            (amStart / 60).toByte(), (amStart % 60).toByte(), (amEnd / 60).toByte(), (amEnd % 60).toByte(),
+            (pmStart / 60).toByte(), (pmStart % 60).toByte(), (pmEnd / 60).toByte(), (pmEnd % 60).toByte(),
+            intervalMin.toByte(), mask.toByte(),
+        ),
+    )
+
+    /** Rahatsız etmeyin: [açık, başlangıç saat, dk, bitiş saat, dk]; saatler gün içi dakika. */
+    fun doNotDisturb(on: Boolean, start: Int, end: Int): ByteArray = frame(
+        TYPE_DND,
+        byteArrayOf(if (on) 1 else 0, (start / 60).toByte(), (start % 60).toByte(), (end / 60).toByte(), (end % 60).toByte()),
+    )
+
+    fun raiseScreen(on: Boolean): ByteArray = frame(TYPE_RAISE_SCREEN, byteArrayOf(if (on) 1 else 0))
+
     // ---- bildirimler (HealthWear koddan çıkarıldı; saatte doğrulanmadı) ----
 
     /** Ayar 0x010A: [açık/kapalı, maske1, maske2, maske3, 7 x 0] (YCBTClient.settingNotify). */
@@ -370,6 +418,11 @@ object YcProtocol {
         data class HistoryData(val dataType: Int, val payload: ByteArray) : Packet()
         data class HistoryEnd(val packets: Int, val byteCount: Int, val crc: Int) : Packet()
 
+        /** Alarm listesi (0x0101 {0} yanıtı). */
+        data class AlarmList(val supported: Int, val alarms: List<Alarm>) : Packet()
+        /** Alarm ekle/sil/değiştir yanıtı: op 1/2/3, code 0 = başarılı. */
+        data class AlarmResult(val op: Int, val code: Int) : Packet()
+
         /** Özellik listesinden bildirimle ilgili bitler. */
         data class SupportFunction(val information: Boolean, val kindsPush: Boolean, val size: Int) : Packet()
 
@@ -396,6 +449,21 @@ object YcProtocol {
                 return Packet.HistoryHeader(type, p.size > 9, if (p.size >= 2) u16(0) else 0)
             History.byData(type) != null -> return Packet.HistoryData(type, p)
             type == TYPE_HISTORY_END && p.size >= 6 -> return Packet.HistoryEnd(u16(0), u16(2), u16(4))
+        }
+        if (type == TYPE_ALARM && p.size >= 2) {
+            val op = p[0].toInt() and 0xFF
+            if (op in 1..3) return Packet.AlarmResult(op, p[1].toInt() and 0xFF)
+            if (p.size >= 3) {
+                val n = p[2].toInt() and 0xFF
+                val list = (0 until n).mapNotNull { k ->
+                    val o = 3 + k * 5
+                    if (o + 5 > p.size) null else Alarm(
+                        p[o].toInt() and 0xFF, p[o + 1].toInt() and 0xFF, p[o + 2].toInt() and 0xFF,
+                        p[o + 3].toInt() and 0xFF, p[o + 4].toInt() and 0xFF,
+                    )
+                }
+                return Packet.AlarmList(p[1].toInt() and 0xFF, list)
+            }
         }
         if (type == TYPE_SUPPORT_FUNCTION && p.size >= 14) {
             val b0 = p[0].toInt()
