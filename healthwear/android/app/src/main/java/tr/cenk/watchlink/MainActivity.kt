@@ -352,7 +352,9 @@ class MainActivity : Activity(), WatchClient.Listener {
             "${timeOnly.format(Date(b.time))}–${timeOnly.format(Date(b.time + b.d * 1000L))}"
         }
         return buildString {
-            append("Uyku $day: toplam ${hm(deep + light + rem)} (${blocks.size} blok: $times)\n")
+            // Saat/HealthWear gibi: her aşama dakikaya aşağı yuvarlanıp toplanır (cihazda 6 sa 59 dk ile doğrulandı).
+            val total = (deep / 60 + light / 60 + rem / 60) * 60
+            append("Uyku $day: toplam ${hm(total)} (${blocks.size} blok: $times)\n")
             append("  derin ${hm(deep)}, hafif ${hm(light)}, REM ${hm(rem)}")
             if (awake > 0) append(", uyanık ${hm(awake)}")
             if (nap > 0) append(", şekerleme ${hm(nap)}")

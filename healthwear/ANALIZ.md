@@ -176,3 +176,10 @@ Kaynak: `DataUnpack.unpackHealthData` case 2/4/6/8/26/30, `CMD.KEY_Health`.
 - Daha önce "bilinmeyen" sanılan `02 0B ... 08 01 B0 00 18 00 1A 00` (ekran bilgisi) ve `03 08 07 00 00 8D FF`
   paketleri, telefonda çalışan HealthWear'in bildirim iletiminin yanıtlarıymış (saatin yanıtları telefondaki tüm
   BLE istemcilerine gider). HealthWear kaldırılınca telefondaki şarj bildirimlerinin saate gitmesi durdu.
+
+## 8. Uyku (saatte doğrulandı, 2026-12-07)
+
+- Bir gece iki blok halinde geldi (00:12–02:11 ve 02:16–07:17). Blok: `AF FA [uzunluk][başlangıç][bitiş][FFFF][REM sn][derin sn][hafif sn]`
+  + 8 baytlık dilimler `[F1 derin | F2 hafif | F3 REM | F4 uyanık | F5 şekerleme][başlangıç u32][süre u24]`.
+- Başlık toplamları dilim toplamlarıyla aynı. Saatin gösterdiği toplam (6 sa 59 dk) = her aşamanın dakikaya aşağı
+  yuvarlanmış toplamı (112 + 234 + 73 dk); tam toplam 25210 sn.
