@@ -183,3 +183,10 @@ Kaynak: `DataUnpack.unpackHealthData` case 2/4/6/8/26/30, `CMD.KEY_Health`.
   + 8 baytlık dilimler `[F1 derin | F2 hafif | F3 REM | F4 uyanık | F5 şekerleme][başlangıç u32][süre u24]`.
 - Başlık toplamları dilim toplamlarıyla aynı. Saatin gösterdiği toplam (6 sa 59 dk) = her aşamanın dakikaya aşağı
   yuvarlanmış toplamı (112 + 234 + 73 dk); tam toplam 25210 sn.
+
+## 9. Ayarlar (saatte denendi, 2026-12-08)
+
+- Alarm `0x0101` → `FC` (desteklenmeyen anahtar). Saatin kendi menüsünde de alarm yok; HealthWear alarm menüsünü
+  özellik listesindeki alarm sayısı 0 iken göstermiyor.
+- Hareketsizlik `0x0105`, rahatsız etmeyin `0x010F`, bileği kaldırınca ekran `0x0113`: saat `{0}` ile onayladı.
+  Ayarın saatte gerçekten etkili olup olmadığı ayrıca gözlenmeli.
