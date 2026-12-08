@@ -53,3 +53,8 @@ HealthWear'ı durdurun (saat aynı anda tek uygulamaya bağlanır), WatchLink'i 
   rahatsız etmeyin, bileği kaldırınca ekran, saat ayarı, pil kısıtlaması.
 - Alarm/hatırlatıcı komutları HealthWear kodundan (`settingAddAlarm`, `settingLongsite`, `settingNotDisturb`,
   `settingRaiseScreen`); saatte henüz doğrulanmadı.
+
+## v0.9.1
+- Alarm komutu (0x0101) bu saatte "desteklenmeyen anahtar" (FC) döndü. HealthWear alarm menüsünü yalnızca özellik
+  listesindeki alarm sayısı (0x0201 bayt 2) 0'dan büyükse gösteriyor. WatchLink artık bu listeye göre alarm,
+  hareketsizlik (bayt 6 bit 7), rahatsız etmeyin (bayt 6 bit 1) ve bilek kaldırma (bayt 6 bit 0) bölümlerini gizler.

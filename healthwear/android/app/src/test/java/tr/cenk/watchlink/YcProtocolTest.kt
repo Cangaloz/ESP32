@@ -211,7 +211,12 @@ class YcProtocolTest {
         assertEquals("02 01 08 00 47 46", YcProtocol.hex(YcProtocol.supportFunction().copyOfRange(0, 6)))
         val payload = ByteArray(16).also { it[0] = 0x04; it[15] = 0x40 }
         val p = YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_SUPPORT_FUNCTION, payload))
-        assertEquals(YcProtocol.Packet.SupportFunction(true, true, 16), p)
+        p as YcProtocol.Packet.SupportFunction
+        assertTrue(p.information && p.kindsPush)
+        assertEquals(0, p.alarmCount)
+        val f = YcProtocol.parse(YcProtocol.frame(YcProtocol.TYPE_SUPPORT_FUNCTION,
+            ByteArray(16).also { it[2] = 5; it[6] = 0x83.toByte() })) as YcProtocol.Packet.SupportFunction
+        assertEquals(5, f.alarmCount); assertTrue(f.sedentary && f.dnd && f.raiseScreen)
         assertEquals(10, YcProtocol.appMessageType("com.whatsapp", true))
         assertEquals(10, YcProtocol.appMessageType("com.whatsapp", null))
         assertEquals(3, YcProtocol.appMessageType("com.whatsapp", false))

@@ -42,6 +42,10 @@ class WatchClient(private val context: Context, private val listener: Listener) 
     @Volatile var kindsPush: Boolean? = null
         private set
 
+    /** Saatin bildirdiği özellikler (0x0201); null = henüz gelmedi. */
+    @Volatile var features: YcProtocol.Packet.SupportFunction? = null
+        private set
+
     fun note(text: String) = log(text)
     private val history = YcProtocol.HistoryAssembler()
 
@@ -205,7 +209,10 @@ class WatchClient(private val context: Context, private val listener: Listener) 
         when (p) {
             is YcProtocol.Packet.SupportFunction -> {
                 kindsPush = p.kindsPush
-                log("Özellikler: bildirim=${p.information}, uygulama türlü bildirim=${p.kindsPush} (${p.size} bayt)")
+                features = p
+                log("Özellikler: alarm=${p.alarmCount}, hareketsizlik=${p.sedentary}, rahatsız etmeyin=${p.dnd}, " +
+                    "bilek=${p.raiseScreen}, bildirim=${p.information}")
+                log("Özellik baytları: ${p.raw}")
             }
             is YcProtocol.Packet.MeasureResult -> {
                 send(YcProtocol.ack(YcProtocol.TYPE_MEASURE_RESULT), "Ölçüm sonucu onayı")

@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
@@ -46,10 +47,11 @@ class SettingsActivity : Activity(), WatchClient.Listener {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
         buildBackground()
         buildNotifications()
-        buildAlarms()
-        buildSedentary()
-        buildDnd()
-        buildScreen()
+        alarmSection = section { buildAlarms() }
+        sedSection = section { buildSedentary() }
+        dndSection = section { buildDnd() }
+        screenSection = section { buildScreen() }
+        applyFeatures()
         buildClock()
         setContentView(ScrollView(this).apply { addView(root) })
     }
@@ -66,6 +68,42 @@ class SettingsActivity : Activity(), WatchClient.Listener {
         WatchBus.listeners -= this
         WatchBus.screenStopped(this)
         super.onStop()
+    }
+
+    // ---- saatin desteklemediği bölümleri gizleme ----
+
+    /** Başlık + içerik; saat desteklemiyorsa içerik gizlenir, yerine açıklama görünür. */
+    private class Section(val body: List<View>, val unsupported: TextView)
+
+    private lateinit var alarmSection: Section
+    private lateinit var sedSection: Section
+    private lateinit var dndSection: Section
+    private lateinit var screenSection: Section
+
+    private fun section(build: () -> Unit): Section {
+        val start = root.childCount
+        build()
+        val body = (start + 1 until root.childCount).map { root.getChildAt(it) }
+        val note = TextView(this).apply { textSize = 14f; visibility = View.GONE }
+        root.addView(note, start + 1)
+        return Section(body, note)
+    }
+
+    private fun Section.supported(ok: Boolean, why: String) {
+        body.forEach { it.visibility = if (ok) View.VISIBLE else View.GONE }
+        unsupported.visibility = if (ok) View.GONE else View.VISIBLE
+        unsupported.text = why
+    }
+
+    /** Saatin bağlanırken bildirdiği özelliklere göre (0x0201). Henüz bilinmiyorsa hepsi gösterilir. */
+    private fun applyFeatures() {
+        val f = client?.features ?: return
+        alarmSection.supported(f.alarmCount != 0,
+            "Bu saat telefondan alarm kurmayı desteklemiyor (saat \"0 alarm\" bildiriyor; HealthWear de bu menüyü göstermez). " +
+                "Alarmı saatin kendi menüsünden kurun.")
+        sedSection.supported(f.sedentary, "Bu saat hareketsizlik hatırlatıcısını desteklemediğini bildiriyor.")
+        dndSection.supported(f.dnd, "Bu saat telefondan rahatsız etmeyin ayarını desteklemediğini bildiriyor.")
+        screenSection.supported(f.raiseScreen, "Bu saat bu ayarı telefondan değiştirmeyi desteklemediğini bildiriyor.")
     }
 
     // ---- yardımcılar ----
@@ -221,6 +259,7 @@ class SettingsActivity : Activity(), WatchClient.Listener {
     private fun requestAlarms() {
         val c = client
         if (c == null || !c.isReady) { alarmInfo.text = "Saat bağlı değil"; return }
+        if (c.features?.alarmCount == 0) return
         c.send(YcProtocol.alarmList(), "Alarm listesi")
     }
 
@@ -378,6 +417,7 @@ class SettingsActivity : Activity(), WatchClient.Listener {
 
     override fun onPacket(packet: YcProtocol.Packet) {
         when (packet) {
+            is YcProtocol.Packet.SupportFunction -> { applyFeatures(); requestAlarms() }
             is YcProtocol.Packet.AlarmList -> {
                 maxAlarms = packet.supported; alarms = packet.alarms; showAlarms()
             }

@@ -424,7 +424,16 @@ object YcProtocol {
         data class AlarmResult(val op: Int, val code: Int) : Packet()
 
         /** Özellik listesinden bildirimle ilgili bitler. */
-        data class SupportFunction(val information: Boolean, val kindsPush: Boolean, val size: Int) : Packet()
+        data class SupportFunction(
+            val information: Boolean, val kindsPush: Boolean, val size: Int,
+            /** Saatin desteklediği alarm sayısı; 0 ise telefondan alarm kurulamaz (HealthWear menüyü gizler). */
+            val alarmCount: Int = -1,
+            val sedentary: Boolean = true,
+            /** HealthWear "rahatsız etmeyin" menüsünü bu bite göre gösterir (ISHASNOTITOGGLE). */
+            val dnd: Boolean = true,
+            val raiseScreen: Boolean = true,
+            val raw: String = "",
+        ) : Packet()
 
         data class Ack(val dataType: Int, val payload: ByteArray) : Packet()
         data class Invalid(val reason: String) : Packet()
@@ -468,7 +477,15 @@ object YcProtocol {
         if (type == TYPE_SUPPORT_FUNCTION && p.size >= 14) {
             val b0 = p[0].toInt()
             val kinds = p.size > 15 && (p[15].toInt() shr 6) and 1 == 1
-            return Packet.SupportFunction((b0 shr 2) and 1 == 1, kinds, p.size)
+            val b6 = p[6].toInt()
+            return Packet.SupportFunction(
+                (b0 shr 2) and 1 == 1, kinds, p.size,
+                alarmCount = p[2].toInt() and 0xFF,
+                sedentary = (b6 shr 7) and 1 == 1,
+                dnd = (b6 shr 1) and 1 == 1,
+                raiseScreen = b6 and 1 == 1,
+                raw = hex(p),
+            )
         }
         if (type == TYPE_DEVICE_INFO && p.size >= 8) {
             fun u(i: Int) = p[i].toInt() and 0xFF
