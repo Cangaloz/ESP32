@@ -41,6 +41,9 @@ class MainActivity : Activity(), WatchClient.Listener {
     private var statusDot: View? = null
     private var heartValue: TextView? = null
     private var heartSub: TextView? = null
+    private var syncPill: TextView? = null
+    private var syncing = false
+    private val syncReset = Runnable { syncing = false; refreshStatus() }
     private val gap by lazy { Ui.dp(this, 10) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,9 +131,10 @@ class MainActivity : Activity(), WatchClient.Listener {
             statusSub = TextView(this@MainActivity).apply { textSize = 12.5f; setTextColor(Ui.MUTED) }
             addView(statusSub)
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(Shell.pill(this@MainActivity, "⟳ Senkron", Ui.ACCENT, Ui.ACCENT, 0xFFFFFFFF.toInt()).apply {
-            setOnClickListener { WatchActions.sync(this@MainActivity) }
-        })
+        syncPill = Shell.pill(this@MainActivity, "⟳ Senkron", Ui.ACCENT, Ui.ACCENT, 0xFFFFFFFF.toInt()).apply {
+            setOnClickListener { startSync() }
+        }
+        addView(syncPill)
         setOnClickListener { Shell.go(this@MainActivity, Shell.Tab.WATCH) }
     }
 
@@ -138,9 +142,22 @@ class MainActivity : Activity(), WatchClient.Listener {
     private fun whenText(t: Long): String =
         if (Stats.dayStart(t) == Stats.dayStart(System.currentTimeMillis())) "bugün " + hourF.format(Date(t)) else dayTimeF.format(Date(t))
 
+    /** Senkronu başlatır; bitene kadar düğme ve durum yazısı "senkronize ediliyor" gösterir. */
+    private fun startSync() {
+        if (syncing) return WatchActions.toast(this, "Senkron sürüyor…")
+        if (WatchBus.client?.isReady != true) return WatchActions.toast(this, "Saat bağlı değil")
+        syncing = true
+        refreshStatus()
+        WatchActions.sync(this)
+        statusText?.removeCallbacks(syncReset)
+        statusText?.postDelayed(syncReset, 120_000)
+    }
+
     private fun refreshStatus() {
         val ready = WatchBus.client?.isReady == true
-        statusText?.text = if (ready) "Saat bağlı" else WatchBus.status
+        if (!ready) syncing = false
+        statusText?.text = when { syncing -> "Senkronize ediliyor…"; ready -> "Saat bağlı"; else -> WatchBus.status }
+        syncPill?.apply { text = if (syncing) "⟳ …" else "⟳ Senkron"; alpha = if (syncing) 0.6f else 1f }
         statusDot?.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL; setColor(if (ready) 0xFF16A34A.toInt() else 0xFF9CA3AF.toInt())
         }
@@ -266,7 +283,13 @@ class MainActivity : Activity(), WatchClient.Listener {
         if (packet is YcProtocol.Packet.DeviceInfo) refreshStatus()
     }
 
-    override fun onSyncDone(results: Map<YcProtocol.History, List<YcProtocol.Sample>>) = render()
+    override fun onSyncDone(results: Map<YcProtocol.History, List<YcProtocol.Sample>>) {
+        val mine = syncing
+        syncing = false
+        statusText?.removeCallbacks(syncReset)
+        render()
+        if (mine) WatchActions.toast(this, "Senkron tamamlandı: ${results.values.sumOf { it.size }} kayıt")
+    }
 
     override fun onHeartRate(bpm: Int) {
         heartValue?.text = SpannableStringBuilder("$bpm").apply {
