@@ -205,24 +205,30 @@ class MainActivity : Activity(), WatchClient.Listener {
         setOnClickListener { open(m) }
     }
 
+    private fun chip(text: String, color: Int) = TextView(this).apply {
+        this.text = text; textSize = 12f; setTextColor(0xFFFFFFFF.toInt()); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        setPadding(Ui.dp(this@MainActivity, 9), Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 9), Ui.dp(this@MainActivity, 2))
+        background = GradientDrawable().apply { setColor(color); cornerRadius = Ui.dp(this@MainActivity, 10).toFloat() }
+    }
+
+    /** Büyük değer solda, nabız sağda; sınıf etiketi ve zaman alt satırda (büyük yazı tipinde de sığsın). */
     private fun bpTile(v: Vitals): View = card().apply {
         addView(titleRow(Metric.BP))
         val last = v.bpAll().lastOrNull()
         addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
+            addView(big(last?.let { "${it.a}/${it.b}" } ?: "– –", "mmHg"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (last != null && last.c > 0) addView(big("${last.c}", "nabız", 22f).apply { setPadding(0, 0, 0, Ui.dp(this@MainActivity, 4)) })
+        })
+        addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(big(last?.let { "${it.a}/${it.b}" } ?: "– –", "mmHg"))
             if (last != null) {
                 val c = BpClass.of(last.a, last.b)
-                addView(TextView(this@MainActivity).apply {
-                    text = c.name; textSize = 12f; setTextColor(0xFFFFFFFF.toInt()); setTypeface(typeface, Typeface.BOLD); maxLines = 1
-                    setPadding(Ui.dp(this@MainActivity, 9), Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 9), Ui.dp(this@MainActivity, 2))
-                    background = GradientDrawable().apply { setColor(c.color); cornerRadius = Ui.dp(this@MainActivity, 10).toFloat() }
-                }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = Ui.dp(this@MainActivity, 8) })
+                addView(chip(c.name, c.color), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = Ui.dp(this@MainActivity, 8) })
             }
-            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
-            if (last != null && last.c > 0) addView(big("${last.c}", "nabız", 22f))
-        })
-        addView(sub(last?.let { "${whenText(it.time)} • ${if (it.d == 2) "manşonla" else "otomatik ölçüm"}" } ?: "henüz ölçüm yok"))
+            addView(sub(last?.let { "${whenText(it.time)} • ${if (it.d == 2) "manşonla" else "otomatik"}" } ?: "henüz ölçüm yok"),
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 2) })
         setOnClickListener { open(Metric.BP) }
     }
 
@@ -230,17 +236,11 @@ class MainActivity : Activity(), WatchClient.Listener {
         addView(titleRow(Metric.SLEEP))
         val lastBlock = store.latest(H.SLEEP).firstOrNull()
         val n = lastBlock?.let { Stats.night(store, Stats.nightEnd(it.time)) }
-        addView(LinearLayout(this@MainActivity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
-            addView(big(n?.let { "${it.total / 3600} sa %02d dk".format(it.total / 60 % 60) } ?: "– –", ""))
-            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
-            if (n != null && n.blocks.isNotEmpty()) {
-                val from = n.blocks.minOf { it.time }; val to = n.blocks.maxOf { it.time + it.d * 1000L }
-                addView(sub("${hourF.format(Date(from))} – ${hourF.format(Date(to))} • ${n.blocks.size} blok").apply {
-                    setPadding(0, 0, 0, Ui.dp(this@MainActivity, 8))
-                })
-            }
-        })
+        addView(big(n?.let { "${it.total / 3600} sa %02d dk".format(it.total / 60 % 60) } ?: "– –", ""))
+        if (n != null && n.blocks.isNotEmpty()) {
+            val from = n.blocks.minOf { it.time }; val to = n.blocks.maxOf { it.time + it.d * 1000L }
+            addView(sub("${hourF.format(Date(from))} – ${hourF.format(Date(to))} • ${n.blocks.size} blok"))
+        }
         if (n != null && n.total > 0) {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -249,7 +249,7 @@ class MainActivity : Activity(), WatchClient.Listener {
                 listOf(n.deep to 0xFF1E3A8A.toInt(), n.light to 0xFF60A5FA.toInt(), n.rem to 0xFFA78BFA.toInt()).forEach { (sec, col) ->
                     if (sec > 0) addView(View(this@MainActivity).apply { setBackgroundColor(col) }, LinearLayout.LayoutParams(0, MATCH_PARENT, sec.toFloat()))
                 }
-            }, LinearLayout.LayoutParams(MATCH_PARENT, Ui.dp(this@MainActivity, 9)).apply { topMargin = Ui.dp(this@MainActivity, 6) })
+            }, LinearLayout.LayoutParams(MATCH_PARENT, Ui.dp(this@MainActivity, 9)).apply { topMargin = Ui.dp(this@MainActivity, 8) })
             fun hm(s: Int) = "%d:%02d".format(s / 3600, s / 60 % 60)
             addView(sub("derin ${hm(n.deep)} • hafif ${hm(n.light)} • REM ${hm(n.rem)}").apply { setPadding(0, Ui.dp(this@MainActivity, 5), 0, 0) })
         } else addView(sub("henüz kayıt yok"))

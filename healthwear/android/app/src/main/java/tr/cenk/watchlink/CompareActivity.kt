@@ -40,7 +40,7 @@ class CompareActivity : Activity() {
 
     private val choices = listOf(
         Metric.BP to "Tansiyon", Metric.HEART to "Nabız", Metric.SPO2 to "Oksijen", Metric.SLEEP to "Uyku evresi",
-        Metric.TEMP to "Isı", Metric.HRV to "HRV", Metric.RESP to "Solunum", Metric.STEPS to "Adım", Metric.SUGAR to "Kan şekeri (ham)",
+        Metric.TEMP to "Isı", Metric.HRV to "HRV", Metric.RESP to "Solunum", Metric.STEPS to "Adım", Metric.SUGAR to "Şeker (ham)",
     )
     private var selected = mutableListOf<Metric>()
     private var day = Stats.dayStart(System.currentTimeMillis())
@@ -122,7 +122,8 @@ class CompareActivity : Activity() {
             val col = if (m == Metric.BP) Ui.ACCENT else if (m == Metric.SLEEP) 0xFF4338CA.toInt() else m.color
             addView(Shell.pill(this@CompareActivity, if (on) "${idx + 1}  $label" else label,
                 if (on) col else 0xFFFFFFFF.toInt(), if (on) col else 0xFFCBD5E1.toInt(),
-                if (on) 0xFFFFFFFF.toInt() else Ui.TEXT, 13.5f).apply {
+                if (on) 0xFFFFFFFF.toInt() else Ui.TEXT, 12.5f).apply {
+                setPadding(Ui.dp(this@CompareActivity, 10), Ui.dp(this@CompareActivity, 4), Ui.dp(this@CompareActivity, 10), Ui.dp(this@CompareActivity, 4))
                 if (on) setTypeface(typeface, Typeface.BOLD)
                 setOnClickListener {
                     when {
@@ -137,31 +138,38 @@ class CompareActivity : Activity() {
         }
     }
 
+    /** Üst satırda gün (ok tuşlarıyla), alt satırda Gece / Gündüz / 24 sa. */
     private fun dayBar(): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        orientation = LinearLayout.VERTICAL
         val p = Ui.dp(this@CompareActivity, 6); setPadding(p, p, p, p)
         background = GradientDrawable().apply { setColor(0xFFFFFFFF.toInt()); cornerRadius = Ui.dp(this@CompareActivity, 10).toFloat() }
         val today = Stats.dayStart(System.currentTimeMillis())
         fun arrow(t: String, enabled: Boolean, d: Int) = TextView(this@CompareActivity).apply {
-            text = t; textSize = 24f; setTextColor(if (enabled) Ui.ACCENT else 0xFFD1D5DB.toInt())
-            setPadding(Ui.dp(this@CompareActivity, 8), 0, Ui.dp(this@CompareActivity, 8), Ui.dp(this@CompareActivity, 3))
+            text = t; textSize = 26f; setTextColor(if (enabled) Ui.ACCENT else 0xFFD1D5DB.toInt())
+            setPadding(Ui.dp(this@CompareActivity, 12), 0, Ui.dp(this@CompareActivity, 12), Ui.dp(this@CompareActivity, 3))
             if (enabled) setOnClickListener { day = Stats.dayStart(day + d * 24 * hour + 2 * hour); cursor = 0; render() }
         }
-        addView(arrow("‹", true, -1))
         val dayText = if (win == Win.GECE)
-            SimpleDateFormat("EEE d", tr).format(Date(day - 4 * hour)) + " → " + SimpleDateFormat("EEE d MMM", tr).format(Date(day))
+            SimpleDateFormat("EEE d", tr).format(Date(day - 4 * hour)) + " → " + SimpleDateFormat("EEE d MMMM", tr).format(Date(day))
         else SimpleDateFormat("EEEE, d MMMM", tr).format(Date(day))
-        addView(TextView(this@CompareActivity).apply { text = dayText; textSize = 14f; setTextColor(Ui.TEXT); maxLines = 1 },
-            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { gravity = Gravity.CENTER_VERTICAL })
-        addView(arrow("›", day < today, 1))
-        Win.entries.forEach { w ->
-            val on = w == win
-            addView(Shell.pill(this@CompareActivity, w.label, if (on) Ui.ACCENT else 0xFFFFFFFF.toInt(),
-                if (on) Ui.ACCENT else 0xFFCBD5E1.toInt(), if (on) 0xFFFFFFFF.toInt() else Ui.TEXT, 12f).apply {
-                setPadding(Ui.dp(this@CompareActivity, 9), Ui.dp(this@CompareActivity, 4), Ui.dp(this@CompareActivity, 9), Ui.dp(this@CompareActivity, 4))
-                setOnClickListener { win = w; cursor = 0; render() }
-            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = Ui.dp(this@CompareActivity, 4) })
-        }
+        addView(LinearLayout(this@CompareActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(arrow("‹", true, -1))
+            addView(TextView(this@CompareActivity).apply { text = dayText; textSize = 15f; setTextColor(Ui.TEXT); gravity = Gravity.CENTER; maxLines = 1 },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(arrow("›", day < today, 1))
+        })
+        addView(LinearLayout(this@CompareActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            Win.entries.forEachIndexed { i, w ->
+                val on = w == win
+                addView(Shell.pill(this@CompareActivity, w.label, if (on) Ui.ACCENT else 0xFFFFFFFF.toInt(),
+                    if (on) Ui.ACCENT else 0xFFCBD5E1.toInt(), if (on) 0xFFFFFFFF.toInt() else Ui.TEXT, 13f).apply {
+                    setPadding(0, Ui.dp(this@CompareActivity, 5), 0, Ui.dp(this@CompareActivity, 5))
+                    setOnClickListener { win = w; cursor = 0; render() }
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = Ui.dp(this@CompareActivity, 6) })
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(this@CompareActivity, 4) })
     }
 
     // ---- veri ----
