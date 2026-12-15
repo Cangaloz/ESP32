@@ -173,6 +173,7 @@ class WatchService : Service(), WatchClient.Listener {
         val all = results.values.flatten()
         val added = store.insert(all)
         lastSync = System.currentTimeMillis()
+        prefs.edit().putLong("last_sync", lastSync).apply()
         onLog("Senkron bitti: ${all.size} kayıt geldi, $added yeni (toplam ${store.count()})")
         results.forEach { (h, list) -> if (list.isNotEmpty()) onLog("  ${h.label}: ${list.size}") }
         updateNotification()
@@ -185,6 +186,7 @@ class WatchService : Service(), WatchClient.Listener {
         scope.launch {
             try {
                 val n = hc.export(samples)
+                if (n > 0) prefs.edit().putLong("hc_last", System.currentTimeMillis()).putInt("hc_count", n).apply()
                 if (n > 0 || !quiet) onLog("Health Connect'e $n kayıt yazıldı")
             } catch (e: Exception) {
                 onLog("Health Connect hatası: ${e.message}")

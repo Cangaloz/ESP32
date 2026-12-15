@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
@@ -30,6 +31,8 @@ class SettingsActivity : Activity(), WatchClient.Listener {
 
     private val prefs by lazy { getSharedPreferences("watch", MODE_PRIVATE) }
     private val notify by lazy { NotifyPrefs(applicationContext) }
+    private lateinit var page: LinearLayout
+    /** Şu anki ayar kartı; header() yeni kart açar. */
     private lateinit var root: LinearLayout
     private lateinit var alarmBox: LinearLayout
     private lateinit var alarmInfo: TextView
@@ -43,9 +46,8 @@ class SettingsActivity : Activity(), WatchClient.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Ayarlar"
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
-        buildBackground()
+        page = Shell.screen(this, "Ayarlar", Shell.Tab.SETTINGS).content
+        root = page
         buildNotifications()
         alarmSection = section { buildAlarms() }
         sedSection = section { buildSedentary() }
@@ -53,7 +55,7 @@ class SettingsActivity : Activity(), WatchClient.Listener {
         screenSection = section { buildScreen() }
         applyFeatures()
         buildClock()
-        setContentView(ScrollView(this).apply { addView(root) })
+        buildBackground()
     }
 
     override fun onStart() {
@@ -81,11 +83,12 @@ class SettingsActivity : Activity(), WatchClient.Listener {
     private lateinit var screenSection: Section
 
     private fun section(build: () -> Unit): Section {
-        val start = root.childCount
         build()
-        val body = (start + 1 until root.childCount).map { root.getChildAt(it) }
-        val note = TextView(this).apply { textSize = 14f; visibility = View.GONE }
-        root.addView(note, start + 1)
+        val body = (0 until root.childCount).map { root.getChildAt(it) }
+        val note = TextView(this).apply {
+            textSize = 13.5f; setTextColor(Ui.MUTED); visibility = View.GONE; setPadding(0, pad / 2, 0, pad / 2)
+        }
+        root.addView(note, 0)
         return Section(body, note)
     }
 
@@ -108,14 +111,26 @@ class SettingsActivity : Activity(), WatchClient.Listener {
 
     // ---- yardımcılar ----
 
-    private fun header(text: String) = root.addView(TextView(this).apply {
-        this.text = text; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setPadding(0, pad, 0, pad / 3)
-    })
+    /** Grup başlığı ve altında beyaz, köşeleri yuvarlak bir ayar kartı. */
+    private fun header(text: String) {
+        page.addView(TextView(this).apply {
+            this.text = text; textSize = 15f; setTextColor(0xFF374151.toInt()); setTypeface(typeface, Typeface.BOLD)
+            setPadding(pad / 4, pad, 0, pad / 2)
+        })
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 3, pad, pad / 3)
+            background = GradientDrawable().apply { setColor(0xFFFFFFFF.toInt()); cornerRadius = 12 * resources.displayMetrics.density }
+        }
+        page.addView(root)
+    }
 
-    private fun note(text: String) = TextView(this).apply { this.text = text; textSize = 13f }.also { root.addView(it) }
+    private fun note(text: String) = TextView(this).apply {
+        this.text = text; textSize = 12.5f; setTextColor(Ui.MUTED); setPadding(0, 0, 0, pad / 3)
+    }.also { root.addView(it) }
 
-    private fun button(label: String, action: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; setOnClickListener { action() }
+    private fun button(label: String, action: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+        text = label; isAllCaps = false; textSize = 14.5f; setTextColor(Ui.ACCENT); setOnClickListener { action() }
     }
 
     private fun buttons(vararg b: Button) = root.addView(LinearLayout(this).apply {
@@ -123,10 +138,25 @@ class SettingsActivity : Activity(), WatchClient.Listener {
         b.forEach { addView(it, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)) }
     })
 
-    private fun switch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) = Switch(this).apply {
-        text = label; isChecked = checked; textSize = 16f
-        setOnCheckedChangeListener { _, on -> onChange(on) }
-    }.also { root.addView(it) }
+    private fun tint(sw: Switch) {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(Ui.ACCENT, 0xFFF8FAFC.toInt()))
+        sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf(0x881E3A8A.toInt(), 0xFFCBD5E1.toInt()))
+    }
+
+    /** Solda yazı, sağda anahtar. */
+    private fun switch(label: String, checked: Boolean, onChange: (Boolean) -> Unit): Switch {
+        val sw = Switch(this).apply { isChecked = checked; tint(this); setOnCheckedChangeListener { _, on -> onChange(on) } }
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, pad * 2 / 3, 0, pad * 2 / 3)
+            addView(TextView(this@SettingsActivity).apply { text = label; textSize = 16f; setTextColor(Ui.TEXT) },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(sw)
+            setOnClickListener { sw.toggle() }
+        })
+        return sw
+    }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
@@ -169,7 +199,7 @@ class SettingsActivity : Activity(), WatchClient.Listener {
     // ---- arka plan ----
 
     private fun buildBackground() {
-        header("Arka plan bağlantısı")
+        header("Uygulama")
         switch("Uygulama kapalıyken de saate bağlı kal", prefs.getBoolean("background", true)) { on ->
             prefs.edit().putBoolean("background", on).apply()
             // Kapalıyken servis ana ekran açıkken çalışır, ana ekrandan çıkınca durur.
@@ -275,6 +305,7 @@ class SettingsActivity : Activity(), WatchClient.Listener {
                     text = "%02d:%02d  %s".format(a.hour, a.minute, daysText(a.mask and 0x7F))
                     textSize = 18f
                     isChecked = a.enabled
+                    tint(this)
                     setOnCheckedChangeListener { _, on ->
                         val mask = (a.mask and 0x7F) or (if (on) 0x80 else 0)
                         send(YcProtocol.alarmModify(a.hour, a.minute, a.hour, a.minute, mask), "Alarm ${if (on) "aç" else "kapat"}")

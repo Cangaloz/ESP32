@@ -1,71 +1,61 @@
 package tr.cenk.watchlink
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Typeface
-import android.os.Build
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import tr.cenk.watchlink.YcProtocol.History as H
 
 /**
- * Ana ekran. Saat bağlantısı WatchService'te durur; bu ekran yalnızca gösterir ve komut verir.
- * İnternet izni yoktur.
+ * Ana sayfa: saatin durumu ve her ölçümün son değeri. Saat bağlantısı WatchService'te durur;
+ * bu ekran yalnızca gösterir. İnternet izni yoktur.
  */
-@SuppressLint("MissingPermission", "SetTextI18n")
+@SuppressLint("SetTextI18n")
 class MainActivity : Activity(), WatchClient.Listener {
 
-    private lateinit var status: TextView
-    private lateinit var info: TextView
-    private lateinit var heart: TextView
-    private lateinit var bp: TextView
-    private lateinit var summary: TextView
-    private lateinit var log: TextView
-    private lateinit var logScroll: ScrollView
     private val store by lazy { SampleStore(applicationContext) }
-    private val hc by lazy { HealthConnectExporter(applicationContext) }
-    private val scope = kotlinx.coroutines.MainScope()
-    private val dateFmt = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault())
-    private val timeOnly = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val readyButtons = mutableListOf<Button>()
     private val prefs by lazy { getSharedPreferences("watch", MODE_PRIVATE) }
-
-    private val client get() = WatchBus.client
+    private val tr = Locale.forLanguageTag("tr")
+    private val hourF = SimpleDateFormat("HH:mm", tr)
+    private val dayTimeF = SimpleDateFormat("dd.MM HH:mm", tr)
+    private lateinit var screen: Shell.Screen
+    private val root get() = screen.content
+    private var statusText: TextView? = null
+    private var statusSub: TextView? = null
+    private var statusDot: View? = null
+    private var heartValue: TextView? = null
+    private var heartSub: TextView? = null
+    private val gap by lazy { Ui.dp(this, 10) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(buildUi())
-        if (hasPermissions()) startWatch() else requestPermissions(requiredPermissions(), 1)
+        screen = Shell.screen(this, "WatchLink", Shell.Tab.HOME)
+        if (WatchActions.hasPermissions(this)) WatchActions.startWatch(this)
+        else requestPermissions(WatchActions.requiredPermissions(), 1)
     }
 
     override fun onStart() {
         super.onStart()
         WatchBus.listeners += this
         WatchBus.screenStarted()
-        log.text = WatchBus.logLines.joinToString("\n", postfix = "\n")
-        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
-        status.text = WatchBus.status
-        WatchBus.lastInfo?.let { showInfo(it) }
-        WatchBus.lastHeart?.let { heart.text = "♥ $it" }
-        setReady(client?.isReady == true)
-        refreshSummary()
-        if (hasPermissions() && prefs.getString("mac", null) != null) startWatch()
+        render()
+        if (WatchActions.hasPermissions(this) && WatchActions.mac(this) != null) WatchActions.startWatch(this)
     }
 
     override fun onStop() {
@@ -74,230 +64,216 @@ class MainActivity : Activity(), WatchClient.Listener {
         super.onStop()
     }
 
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
-    }
-
-    // ---- izinler ----
-
-    private fun requiredPermissions(): Array<String> = buildList {
-        if (Build.VERSION.SDK_INT >= 31) {
-            add(Manifest.permission.BLUETOOTH_CONNECT); add(Manifest.permission.BLUETOOTH_SCAN)
-        } else {
-            add(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-    }.toTypedArray()
-
-    /** Bildirim izni isteğe bağlı; yalnızca Bluetooth izinleri zorunlu. */
-    private fun hasPermissions() = requiredPermissions()
-        .filter { it != Manifest.permission.POST_NOTIFICATIONS }
-        .all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
-        if (hasPermissions()) startWatch() else onStatus("Bluetooth izni verilmedi")
+        if (WatchActions.hasPermissions(this)) WatchActions.startWatch(this)
+        else onStatus("Bluetooth izni verilmedi")
     }
 
-    /**
-     * Saat seçiliyse bağlantı servisini başlatır; değilse seçim ister.
-     * "Arka planda bağlı kal" kapalıysa servis yalnızca bu ekran açıkken çalışır (onStop'ta durur).
-     */
-    private fun startWatch() {
-        if (prefs.getString("mac", null) == null) { pickDevice(); return }
-        val svc = WatchBus.service
-        if (svc == null) WatchService.start(this) else if (svc.idle) svc.connectSaved(background = false)
+    // ---- çizim ----
+
+    private fun render() {
+        screen.right.text = "Bugün, " + SimpleDateFormat("d MMMM", tr).format(Date())
+        root.removeAllViews()
+        root.addView(statusCard(), lp())
+        val v = Vitals(this, store)
+
+        root.addView(bpTile(v), lp())
+        pairRow(listOf(Metric.HEART, Metric.SPO2), v)
+        root.addView(sleepTile(), lp())
+        val small = listOf(Metric.STEPS, Metric.TEMP, Metric.HRV, Metric.RESP, Metric.SUGAR)
+            .filter { it == Metric.STEPS || v.hasData(it) }
+        small.chunked(2).forEach { pairRow(it, v) }
+        refreshStatus()
     }
 
-    // ---- cihaz seçimi ----
+    private fun lp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = gap }
 
-    private fun pickDevice() {
-        if (!hasPermissions()) { requestPermissions(requiredPermissions(), 1); return }
-        val a = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
-        if (a == null || !a.isEnabled) { onStatus("Bluetooth kapalı"); return }
-        val devices: List<BluetoothDevice> = a.bondedDevices.toList()
-        if (devices.isEmpty()) {
-            onStatus("Eşleşmiş cihaz yok. Saati önce Android Bluetooth ayarlarından eşleştirin.")
-            return
-        }
-        val names = devices.map { "${it.name ?: "?"}\n${it.address}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Saati seçin (eşleşmiş cihazlar)")
-            .setItems(names) { _, i ->
-                prefs.edit().putString("mac", devices[i].address).apply()
-                val svc = WatchBus.service
-                if (svc != null) svc.connectSaved(background = false) else startWatch()
+    private fun pairRow(ms: List<Metric>, v: Vitals) {
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            ms.forEachIndexed { i, m ->
+                addView(simpleTile(m, v), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = gap })
             }
-            .show()
+            if (ms.size == 1) addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = gap })
+        }, lp())
     }
 
-    // ---- arayüz ----
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val p = Ui.dp(this@MainActivity, 12)
+        setPadding(p, p, p, p)
+        background = GradientDrawable().apply { setColor(0xFFFFFFFF.toInt()); cornerRadius = Ui.dp(this@MainActivity, 12).toFloat() }
+    }
 
-    private fun buildUi(): LinearLayout {
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply {
+    private fun statusCard(): View = card().apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(ImageView(this@MainActivity).apply {
+            setImageResource(R.drawable.ic_launcher_foreground)
+            background = GradientDrawable().apply { setColor(Ui.ACCENT); cornerRadius = Ui.dp(this@MainActivity, 14).toFloat() }
+        }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 52), Ui.dp(this@MainActivity, 52)))
+        addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
-        status = TextView(this).apply { textSize = 18f; text = "Hazır" }
-        info = TextView(this).apply { textSize = 16f; text = "Pil: —   Firmware: —" }
-        heart = TextView(this).apply { textSize = 28f; text = "♥ —" }
-        bp = TextView(this).apply { textSize = 16f; text = "Tansiyon: —" }
-        summary = TextView(this).apply { textSize = 15f }
-        listOf(status, info, heart, bp, summary).forEach { root.addView(it) }
-
-        fun row(vararg buttons: Pair<String, () -> Unit>, needsReady: Boolean = false) =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                buttons.forEach { (label, action) ->
-                    val b = Button(this@MainActivity).apply {
-                        text = label
-                        isAllCaps = false
-                        setOnClickListener { action() }
-                    }
-                    if (needsReady) readyButtons += b
-                    addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                }
-                root.addView(this)
-            }
-
-        row(
-            "Senkronize et" to { client?.syncAll() },
-            "Saati bul" to { client?.send(YcProtocol.findDevice(), "Saati bul") },
-            needsReady = true,
-        )
-        row(
-            "Ölçümlerim" to { startActivity(Intent(this, ChartsActivity::class.java)) },
-            "Ayarlar" to { startActivity(Intent(this, SettingsActivity::class.java)) },
-            "Health Connect" to { connectHealth() },
-        )
-        row(
-            "Bağlan" to { startWatch() },
-            "Cihaz seç" to { pickDevice() },
-        )
-
-        log = TextView(this).apply {
-            typeface = Typeface.MONOSPACE
-            textSize = 11f
-            setTextIsSelectable(true)
-        }
-        logScroll = ScrollView(this).apply { addView(log) }
-        root.addView(logScroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        return root
+            setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 6), 0)
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                statusDot = View(this@MainActivity)
+                addView(statusDot, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 9), Ui.dp(this@MainActivity, 9)).apply {
+                    rightMargin = Ui.dp(this@MainActivity, 6)
+                })
+                statusText = TextView(this@MainActivity).apply { textSize = 16f; setTextColor(Ui.TEXT); maxLines = 2 }
+                addView(statusText)
+            })
+            statusSub = TextView(this@MainActivity).apply { textSize = 12.5f; setTextColor(Ui.MUTED) }
+            addView(statusSub)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(Shell.pill(this@MainActivity, "⟳ Senkron", Ui.ACCENT, Ui.ACCENT, 0xFFFFFFFF.toInt()).apply {
+            setOnClickListener { WatchActions.sync(this@MainActivity) }
+        })
+        setOnClickListener { Shell.go(this@MainActivity, Shell.Tab.WATCH) }
     }
 
-    private fun setReady(ready: Boolean) = readyButtons.forEach { it.isEnabled = ready }
+    /** Bugünse yalnızca saat, değilse tarih ve saat. */
+    private fun whenText(t: Long): String =
+        if (Stats.dayStart(t) == Stats.dayStart(System.currentTimeMillis())) "bugün " + hourF.format(Date(t)) else dayTimeF.format(Date(t))
 
-    private fun showInfo(p: YcProtocol.Packet.DeviceInfo) {
-        val charging = if (p.batteryState != 0) " (durum ${p.batteryState})" else ""
-        info.text = "Pil: %${p.batteryPercent}$charging   Firmware: ${p.firmware}"
+    private fun refreshStatus() {
+        val ready = WatchBus.client?.isReady == true
+        statusText?.text = if (ready) "Saat bağlı" else WatchBus.status
+        statusDot?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL; setColor(if (ready) 0xFF16A34A.toInt() else 0xFF9CA3AF.toInt())
+        }
+        val parts = mutableListOf<String>()
+        WatchBus.lastInfo?.let { parts += "Pil %${it.batteryPercent}" }
+        prefs.getLong("last_sync", 0L).takeIf { it > 0 }?.let { parts += "son senkron ${whenText(it).removePrefix("bugün ")}" }
+        statusSub?.text = if (parts.isEmpty()) "Ayrıntı için dokunun" else parts.joinToString(" • ")
+    }
+
+    private fun iconOf(m: Metric) = when (m) {
+        Metric.BP -> "♥"; Metric.HEART -> "♥"; Metric.SPO2 -> "O₂"; Metric.SLEEP -> "☾"; Metric.STEPS -> "↗"
+        Metric.TEMP -> "°"; Metric.HRV -> "∿"; Metric.RESP -> "≈"; Metric.SUGAR -> "◆"
+    }
+
+    private fun shortTitle(m: Metric) = when (m) {
+        Metric.SPO2 -> "Oksijen"; Metric.HRV -> "HRV"; Metric.SUGAR -> "Kan şekeri"; else -> m.title
+    }
+
+    private fun titleRow(m: Metric) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(TextView(this@MainActivity).apply {
+            text = iconOf(m); textSize = 12f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (m == Metric.BP) Ui.ACCENT else m.color) }
+        }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 26), Ui.dp(this@MainActivity, 26)))
+        addView(TextView(this@MainActivity).apply {
+            text = shortTitle(m); textSize = 14.5f; setTextColor(0xFF374151.toInt()); maxLines = 1
+            setPadding(Ui.dp(this@MainActivity, 7), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(TextView(this@MainActivity).apply { text = "›"; textSize = 20f; setTextColor(0xFF9CA3AF.toInt()) })
+    }
+
+    private fun big(value: String, unit: String, size: Float = 34f) = TextView(this).apply {
+        val sb = SpannableStringBuilder(value)
+        if (unit.isNotEmpty()) {
+            val s = sb.length
+            sb.append("  ").append(unit)
+            sb.setSpan(AbsoluteSizeSpan(13, true), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(ForegroundColorSpan(Ui.MUTED), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        text = sb; textSize = size; setTextColor(Ui.TEXT); maxLines = 1
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+    }
+
+    private fun sub(t: String) = TextView(this).apply { text = t; textSize = 12.5f; setTextColor(Ui.MUTED); maxLines = 2 }
+
+    private fun open(m: Metric) = startActivity(Intent(this, MetricActivity::class.java).putExtra("metric", m.name))
+
+    private fun simpleTile(m: Metric, v: Vitals): View = card().apply {
+        val h = v.header(m, Span.SON)
+        addView(titleRow(m))
+        val unit = when (m) { Metric.SPO2 -> "%"; Metric.TEMP -> "°C"; Metric.RESP -> "/dk"; Metric.SUGAR -> "ham"; Metric.HRV -> ""; else -> h.unit }
+        val value = big(h.value, unit)
+        addView(value)
+        val s = sub(when {
+            m == Metric.SUGAR -> "birimi doğrulanmadı"
+            m == Metric.TEMP && h.sub.startsWith("son") -> "bilek • " + h.sub.removePrefix("son ölçüm ")
+            else -> h.sub.removePrefix("son ölçüm ")
+        })
+        addView(s)
+        if (m == Metric.HEART) { heartValue = value; heartSub = s }
+        setOnClickListener { open(m) }
+    }
+
+    private fun bpTile(v: Vitals): View = card().apply {
+        addView(titleRow(Metric.BP))
+        val last = v.bpAll().lastOrNull()
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(big(last?.let { "${it.a}/${it.b}" } ?: "– –", "mmHg"))
+            if (last != null) {
+                val c = BpClass.of(last.a, last.b)
+                addView(TextView(this@MainActivity).apply {
+                    text = c.name; textSize = 12f; setTextColor(0xFFFFFFFF.toInt()); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+                    setPadding(Ui.dp(this@MainActivity, 9), Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 9), Ui.dp(this@MainActivity, 2))
+                    background = GradientDrawable().apply { setColor(c.color); cornerRadius = Ui.dp(this@MainActivity, 10).toFloat() }
+                }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = Ui.dp(this@MainActivity, 8) })
+            }
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            if (last != null && last.c > 0) addView(big("${last.c}", "nabız", 22f))
+        })
+        addView(sub(last?.let { "${whenText(it.time)} • ${if (it.d == 2) "manşonla" else "otomatik ölçüm"}" } ?: "henüz ölçüm yok"))
+        setOnClickListener { open(Metric.BP) }
+    }
+
+    private fun sleepTile(): View = card().apply {
+        addView(titleRow(Metric.SLEEP))
+        val lastBlock = store.latest(H.SLEEP).firstOrNull()
+        val n = lastBlock?.let { Stats.night(store, Stats.nightEnd(it.time)) }
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
+            addView(big(n?.let { "${it.total / 3600} sa %02d dk".format(it.total / 60 % 60) } ?: "– –", ""))
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            if (n != null && n.blocks.isNotEmpty()) {
+                val from = n.blocks.minOf { it.time }; val to = n.blocks.maxOf { it.time + it.d * 1000L }
+                addView(sub("${hourF.format(Date(from))} – ${hourF.format(Date(to))} • ${n.blocks.size} blok").apply {
+                    setPadding(0, 0, 0, Ui.dp(this@MainActivity, 8))
+                })
+            }
+        })
+        if (n != null && n.total > 0) {
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                clipToOutline = true
+                background = GradientDrawable().apply { cornerRadius = Ui.dp(this@MainActivity, 5).toFloat(); setColor(0xFFE5E7EB.toInt()) }
+                listOf(n.deep to 0xFF1E3A8A.toInt(), n.light to 0xFF60A5FA.toInt(), n.rem to 0xFFA78BFA.toInt()).forEach { (sec, col) ->
+                    if (sec > 0) addView(View(this@MainActivity).apply { setBackgroundColor(col) }, LinearLayout.LayoutParams(0, MATCH_PARENT, sec.toFloat()))
+                }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, Ui.dp(this@MainActivity, 9)).apply { topMargin = Ui.dp(this@MainActivity, 6) })
+            fun hm(s: Int) = "%d:%02d".format(s / 3600, s / 60 % 60)
+            addView(sub("derin ${hm(n.deep)} • hafif ${hm(n.light)} • REM ${hm(n.rem)}").apply { setPadding(0, Ui.dp(this@MainActivity, 5), 0, 0) })
+        } else addView(sub("henüz kayıt yok"))
+        setOnClickListener { open(Metric.SLEEP) }
     }
 
     // ---- WatchClient.Listener (servisten, ana thread) ----
 
-    override fun onStatus(text: String) {
-        status.text = text
-        setReady(client?.isReady == true)
-    }
-
-    override fun onReady() = setReady(true)
-
-    override fun onLog(text: String) {
-        log.append("$text\n")
-        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
-    }
+    override fun onStatus(text: String) = refreshStatus()
+    override fun onReady() = refreshStatus()
+    override fun onLog(text: String) = Unit
 
     override fun onPacket(packet: YcProtocol.Packet) {
-        when (packet) {
-            is YcProtocol.Packet.DeviceInfo -> showInfo(packet)
-            is YcProtocol.Packet.MeasureResult ->
-                if (packet.result != 1) bp.text = "Tansiyon: ölçüm ${packet.meaning}"
-            else -> Unit
-        }
+        if (packet is YcProtocol.Packet.DeviceInfo) refreshStatus()
     }
 
-    override fun onSyncDone(results: Map<YcProtocol.History, List<YcProtocol.Sample>>) {
-        results[H.SLEEP]?.takeLast(6)?.forEach { b ->
-            onLog("  uyku bloğu ${dateFmt.format(Date(b.time))} +${Stats.hm(b.d)}: " +
-                "derin ${Stats.hm(b.a)}, hafif ${Stats.hm(b.b)}, REM ${Stats.hm(b.c)}")
-        }
-        refreshSummary()
-    }
+    override fun onSyncDone(results: Map<YcProtocol.History, List<YcProtocol.Sample>>) = render()
 
     override fun onHeartRate(bpm: Int) {
-        heart.text = "♥ $bpm"
-    }
-
-    // ---- Health Connect ----
-
-    private val hcRequest = 2
-    private val hcContract by lazy {
-        androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()
-    }
-
-    /** İzin yoksa ister, varsa tüm kayıtlı veriyi aktarır. */
-    private fun connectHealth() {
-        if (!hc.isAvailable()) {
-            onLog("Health Connect bu telefonda yok veya güncel değil (Play Store'dan kurun/güncelleyin)")
-            return
+        heartValue?.text = SpannableStringBuilder("$bpm").apply {
+            val s = length; append("  atım/dk")
+            setSpan(AbsoluteSizeSpan(13, true), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(Ui.MUTED), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        scope.launch {
-            if (hc.grantedAll()) exportAll()
-            else @Suppress("DEPRECATION") startActivityForResult(hcContract.createIntent(this@MainActivity, hc.permissions), hcRequest)
-        }
-    }
-
-    @Deprecated("Activity API")
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != hcRequest) return
-        val granted = hcContract.parseResult(resultCode, data)
-        onLog("Health Connect izinleri: ${granted.size}/${hc.permissions.size}")
-        if (granted.isNotEmpty()) exportAll()
-    }
-
-    private fun exportAll() {
-        scope.launch {
-            try {
-                onLog("Health Connect'e ${hc.export(store.all())} kayıt yazıldı")
-            } catch (e: Exception) {
-                onLog("Health Connect hatası: ${e.message}")
-            }
-        }
-    }
-
-    // ---- özet ----
-
-    private fun sleepSummary(): String? {
-        val last = store.latest(H.SLEEP).firstOrNull() ?: return null
-        val n = Stats.night(store, Stats.nightEnd(last.time))
-        val day = SimpleDateFormat("dd.MM", Locale.getDefault()).format(Date(n.end))
-        val times = n.blocks.joinToString(", ") { b ->
-            "${timeOnly.format(Date(b.time))}–${timeOnly.format(Date(b.time + b.d * 1000L))}"
-        }
-        return buildString {
-            append("Uyku $day: toplam ${Stats.hm(n.total)} (${n.blocks.size} blok: $times)\n")
-            append("  derin ${Stats.hm(n.deep)}, hafif ${Stats.hm(n.light)}, REM ${Stats.hm(n.rem)}")
-            if (n.awake > 0) append(", uyanık ${Stats.hm(n.awake)}")
-            if (n.nap > 0) append(", şekerleme ${Stats.hm(n.nap)}")
-        }
-    }
-
-    private fun refreshSummary() {
-        store.latest(H.BLOOD).firstOrNull()?.let {
-            val mode = if (it.d == 2) "manşon" else "normal"
-            bp.text = "Tansiyon: ${it.a}/${it.b}  nabız ${it.c}  [$mode]  (${dateFmt.format(Date(it.time))})"
-        }
-        val steps = store.since(H.SPORT, Stats.dayStart(System.currentTimeMillis())).sumOf { it.a }
-        val lines = mutableListOf("Bugün adım: $steps")
-        sleepSummary()?.let { lines += it }
-        store.latest(H.HEART).firstOrNull()?.let { lines += "Son nabız: ${it.a} (${dateFmt.format(Date(it.time))})" }
-        store.latest(H.SPO2).firstOrNull()?.let { lines += "Son SpO2: %${it.a} (${dateFmt.format(Date(it.time))})" }
-        store.latest(H.TEMP).firstOrNull()?.let { lines += "Son ateş: ${it.a}.${it.b} °C (${dateFmt.format(Date(it.time))})" }
-        store.latest(H.RESP).firstOrNull()?.let { lines += "Son solunum: ${it.a}/dk (${dateFmt.format(Date(it.time))})" }
-        store.latest(H.HRV).firstOrNull()?.let { lines += "Son HRV: ${it.a} (${dateFmt.format(Date(it.time))})" }
-        summary.text = lines.joinToString("\n")
+        heartSub?.text = "şimdi (canlı)"
     }
 }

@@ -46,16 +46,19 @@
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".SettingsActivity" android:exported="false" android:label="Ayarlar" />
-        <activity android:name=".ChartsActivity" android:exported="false" android:label="Ölçümlerim" />
-        <activity android:name=".MetricActivity" android:exported="false" />
-        <activity android:name=".BpResultActivity" android:exported="false" android:label="Tansiyon sonucu" />
+        <activity android:name=".SettingsActivity" android:exported="false" android:label="Ayarlar" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".ChartsActivity" android:exported="false" android:label="Ölçümlerim" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".CompareActivity" android:exported="false" android:label="Karşılaştır" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".WatchActivity" android:exported="false" android:label="Saat" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".MetricActivity" android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".BpResultActivity" android:exported="false" android:label="Tansiyon sonucu" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
         <service
             android:name=".WatchService"

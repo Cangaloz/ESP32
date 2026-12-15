@@ -20,9 +20,7 @@ class ChartsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Ölçümlerim"
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Ui.BG); addView(root) })
+        root = Shell.screen(this, "Ölçümlerim", Shell.Tab.METRICS).content
     }
 
     override fun onStart() { super.onStart(); WatchBus.screenStarted(); render() }
@@ -31,6 +29,7 @@ class ChartsActivity : Activity() {
     private fun render() {
         root.removeAllViews()
         root.addView(Ui.segmented(this, span) { span = it; render() })
+        root.addView(android.view.View(this), LinearLayout.LayoutParams(1, 0))
         val v = Vitals(this, store)
         val always = setOf(Metric.BP, Metric.HEART, Metric.SLEEP, Metric.STEPS, Metric.SPO2)
         var hidden = 0

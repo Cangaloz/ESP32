@@ -29,9 +29,7 @@ class MetricActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         metric = Metric.valueOf(intent.getStringExtra("metric") ?: Metric.BP.name)
-        title = metric.title
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Ui.BG); addView(root) })
+        root = Shell.screen(this, metric.title, null).content
     }
 
     override fun onStart() { super.onStart(); WatchBus.screenStarted(); render() }
@@ -48,9 +46,11 @@ class MetricActivity : Activity() {
         if (metric == Metric.SLEEP && span == Span.SON) card.addView(TextView(this).apply { text = v.sleepLegend(); textSize = 12f })
         card.addView(v.chart(metric, span, interactive = true, heightDp = 240), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         if (metric == Metric.BP) card.addView(note("Noktanın rengi ölçümün sınıfıdır. Dolu nokta: büyük (sistolik), içi boş: küçük (diyastolik). Kesikli çizgiler 120 ve 80."))
-        if (metric == Metric.HEART || metric == Metric.SPO2 || metric == Metric.TEMP || metric == Metric.HRV || metric == Metric.RESP)
+        if (metric == Metric.HEART || metric == Metric.SPO2 || metric == Metric.TEMP || metric == Metric.HRV || metric == Metric.RESP || metric == Metric.SUGAR)
             if (span == Span.AY || span == Span.YIL) card.addView(note("Her gün için en düşük (içi boş) ve en yüksek (dolu) değer."))
         if (metric == Metric.HRV) card.addView(note("Saatin bildirdiği değer; birimi doğrulanmadı."))
+        if (metric == Metric.SUGAR) card.addView(note("Saatin gönderdiği ham sayı. Birimi (mg/dL, mmol/L ya da başka bir ölçek) doğrulanmadı; tıbbi değer olarak kullanmayın."))
+        if (metric == Metric.BP) card.addView(note("Saat tansiyonu manşon dışında otomatik olarak da ölçüyor; listede her ölçümün türü yazar."))
         root.addView(card, lp())
 
         val rows = v.rows(metric, span)

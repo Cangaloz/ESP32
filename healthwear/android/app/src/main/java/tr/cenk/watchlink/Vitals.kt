@@ -32,6 +32,8 @@ enum class Metric(val title: String, val unit: String, val color: Int) {
     TEMP("Vücut ısısı", "°C (bilek)", 0xFFEA580C.toInt()),
     HRV("Kalp atış değişkenliği", "HRV", 0xFF7C3AED.toInt()),
     RESP("Solunum", "nefes/dk", 0xFF475569.toInt()),
+    /** Saatin gönderdiği ham değer; birimi ve ölçeği doğrulanmadı. */
+    SUGAR("Kan şekeri (ham)", "ham değer", 0xFFB45309.toInt()),
 }
 
 /** Tansiyon sınıfları: ESH/ISH (WHO-ISH 1999) muayenehane eşikleri; iki değerden yüksek olanın sınıfı alınır. */
@@ -79,19 +81,20 @@ class Vitals(private val ctx: Context, private val store: SampleStore) {
 
     // ---- ham veri ----
 
-    private fun bpAll(from: Long = 0): List<Sample> = store.since(H.BLOOD, from).filter { it.a > 0 && it.b > 0 }
+    fun bpAll(from: Long = 0): List<Sample> = store.since(H.BLOOD, from).filter { it.a > 0 && it.b > 0 }
 
     private fun bpFor(span: Span): List<Sample> =
         if (span == Span.SON) bpAll().takeLast(7) else bpAll(spanFrom(span))
 
     private fun tempOf(s: Sample) = s.a + if (s.b < 10) s.b / 10f else s.b / 100f
 
-    private fun values(m: Metric, from: Long): List<Pair<Long, Float>> = when (m) {
+    fun values(m: Metric, from: Long): List<Pair<Long, Float>> = when (m) {
         Metric.HEART -> store.since(H.HEART, from).filter { it.a in 25..230 }.map { it.time to it.a.toFloat() }
         Metric.SPO2 -> store.since(H.SPO2, from).filter { it.a in 70..100 }.map { it.time to it.a.toFloat() }
         Metric.TEMP -> store.since(H.TEMP, from).filter { it.a in 30..43 }.map { it.time to tempOf(it) }
         Metric.HRV -> store.since(H.HRV, from).filter { it.a > 0 }.map { it.time to it.a.toFloat() }
         Metric.RESP -> store.since(H.RESP, from).filter { it.a in 4..60 }.map { it.time to it.a.toFloat() }
+        Metric.SUGAR -> store.since(H.SUGAR, from).filter { it.a > 0 }.map { it.time to it.a.toFloat() }
         else -> emptyList()
     }
 
@@ -120,6 +123,7 @@ class Vitals(private val ctx: Context, private val store: SampleStore) {
         Metric.TEMP -> store.latest(H.TEMP).isNotEmpty()
         Metric.HRV -> store.latest(H.HRV).isNotEmpty()
         Metric.RESP -> store.latest(H.RESP).isNotEmpty()
+        Metric.SUGAR -> store.latest(H.SUGAR).isNotEmpty()
     }
 
     private fun lastText(t: Long): String {
@@ -145,7 +149,7 @@ class Vitals(private val ctx: Context, private val store: SampleStore) {
                 (if (span == Span.SON) "son ${l.size} ölçüm" else "${l.size} ölçüm") to 0xFF6B7280.toInt(),
             )
             Header(last?.let { "${it.a}/${it.b}" } ?: "– –", "mmHg",
-                last?.let { "${lastText(it.time)} • ${BpClass.of(it.a, it.b).name}" } ?: "henüz ölçüm yok", sum)
+                last?.let { "${lastText(it.time)} • ${if (it.d == 2) "manşon" else "otomatik"}" } ?: "henüz ölçüm yok", sum)
         }
         Metric.SLEEP -> {
             val lastBlock = store.latest(H.SLEEP).firstOrNull()
@@ -344,7 +348,7 @@ class Vitals(private val ctx: Context, private val store: SampleStore) {
             val c = BpClass.of(it.a, it.b)
             Row(groupF.format(Date(it.time)), hourF.format(Date(it.time)),
                 listOf("${it.a}" to "SİS\nmmHg", "${it.b}" to "DİA\nmmHg", (if (it.c > 0) "${it.c}" else "–") to "Nabız\natım/dk"),
-                c.color, tag = c.name, bp = it)
+                c.color, tag = c.name + if (it.d == 2) " • manşon" else " • otomatik", bp = it)
         }
         Metric.SLEEP -> Stats.nights(store, if (span == Span.SON) 7 else span.days).filter { it.total > 0 }.reversed().map { n ->
             Row(monthF.format(Date(n.end)), wdF.format(Date(n.end)),

@@ -79,3 +79,17 @@ HealthWear'ı durdurun (saat aynı anda tek uygulamaya bağlanır), WatchLink'i 
   Ay/Yıl görünümünde sürekli ölçümler günlük en düşük/ortalama/en yüksek olarak listelenir. Uykuda geceye dokununca evreleri gösterilir.
 - **Tansiyon sonucu**: SİS/DİA/nabız büyük yazı, sınıf (ESH/ISH – WHO-ISH 1999 eşikleri) ve sınıf çizelgesinde ölçümün yeri.
 - Ekranlar Robolectric ile örnek veriyle çizilip kontrol edildi; gerçek veriyle cihazda henüz görülmedi.
+
+## v0.12 — yeni ana sayfa, alt menü, Karşılaştır
+- Alt menü: Ana sayfa / Ölçümler / Karşılaştır / Saat / Ayarlar. Uygulama kenardan kenara çizilir (Android 15).
+- **Ana sayfa**: saatin durumu (bağlı, pil, son senkron, Senkron düğmesi) ve her ölçüm için son değer kutuları;
+  tansiyonda sınıf etiketi ve manşon/otomatik ayrımı, uykuda evre çubuğu. Kutuya dokununca ayrıntı açılır.
+- **Saat**: bağlantı, pil, yazılım sürümü, son senkron, saati bulma, yeniden bağlanma, saat seçimi, Health Connect
+  aktarımı ve bağlantı kaydı (eski ana ekrandaki düğmeler ve kayıt buraya taşındı).
+- **Karşılaştır**: en çok 3 ölçüm aynı saat ekseninde (Gece 20–08, Gündüz 08–20, 24 saat; gün ileri/geri).
+  Kaydırılan imleç o andaki tüm değerleri yazar. Uyku seçiliyse her evrede ortalama nabız/oksijen vb.;
+  değilse her ölçümün en yüksek/en düşük anı ve o sırada diğerlerinin değeri. Saatin kayıt aralığı verinin
+  kendisinden hesaplanıp yazılır.
+- Saat tansiyonu manşon dışında otomatik olarak da kaydediyor (geçmişte nabızla aynı sayıda kayıt); ekranlarda ayrı gösterilir.
+- Kan şekeri (ham) seçenek olarak eklendi; birimi doğrulanmadı.
+- **Ayarlar** gruplu kartlar halinde.

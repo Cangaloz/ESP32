@@ -25,7 +25,6 @@ class BpResultActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Tansiyon sonucu"
         val sys = intent.getIntExtra("sys", 0)
         val dia = intent.getIntExtra("dia", 0)
         val pulse = intent.getIntExtra("pulse", 0)
@@ -34,7 +33,7 @@ class BpResultActivity : Activity() {
         val cls = BpClass.of(sys, dia)
         val pad = Ui.dp(this, 16)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val root = Shell.screen(this, "Tansiyon sonucu", null, padContent = false).content
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.ACCENT)
@@ -42,7 +41,7 @@ class BpResultActivity : Activity() {
         }
         panel.addView(TextView(this).apply {
             text = SimpleDateFormat("d MMMM yyyy EEEE, HH:mm", Locale.forLanguageTag("tr")).format(Date(time)) +
-                if (cuff) "  •  manşonla" else ""
+                if (cuff) "  •  manşonla" else "  •  otomatik ölçüm"
             textSize = 15f; setTextColor(0xFFDBEAFE.toInt()); gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         fun big(label: String, unit: String, value: String, size: Float) = LinearLayout(this).apply {
@@ -95,7 +94,6 @@ class BpResultActivity : Activity() {
         })
         root.addView(chartCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad / 2, pad, pad / 2, pad) })
 
-        setContentView(ScrollView(this).apply { setBackgroundColor(Ui.BG); addView(root) })
     }
 
     override fun onStart() { super.onStart(); WatchBus.screenStarted() }
