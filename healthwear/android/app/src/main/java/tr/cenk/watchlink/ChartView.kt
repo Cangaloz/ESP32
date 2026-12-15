@@ -49,6 +49,8 @@ class ChartView(context: Context) : View(context) {
     /** Seçili öğe: çizgide (seri, nokta), diğerlerinde (indeks, -). */
     private var sel: Pair<Int, Int>? = null
     var emptyText = "Bu aralıkta veri yok"
+    /** Kapalıyken dokunma karta geçer (pano ekranında kart tıklanır). */
+    var interactive = true
 
     // ---- veri ----
 
@@ -99,7 +101,7 @@ class ChartView(context: Context) : View(context) {
     private val tipBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF0111827.toInt() }
     private val tipText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 12 * dp }
 
-    private val tipH get() = 22 * dp
+    private val tipH get() = if (interactive) 22 * dp else 4 * dp
     private val left get() = (if (mode == Mode.HYPNO) 48 else 38) * dp
     private val right get() = width - 10 * dp
     private val top get() = tipH + 8 * dp
@@ -142,7 +144,7 @@ class ChartView(context: Context) : View(context) {
             Mode.HYPNO -> drawHypno(c)
             else -> drawValueChart(c)
         }
-        drawTooltip(c)
+        if (interactive) drawTooltip(c)
     }
 
     private var yLo = 0f
@@ -309,7 +311,7 @@ class ChartView(context: Context) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (!hasData()) return false
+        if (!interactive || !hasData()) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; select(e.x) }
             MotionEvent.ACTION_MOVE -> {

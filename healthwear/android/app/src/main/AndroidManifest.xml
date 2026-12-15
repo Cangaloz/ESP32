@@ -53,7 +53,9 @@
             </intent-filter>
         </activity>
         <activity android:name=".SettingsActivity" android:exported="false" android:label="Ayarlar" />
-        <activity android:name=".ChartsActivity" android:exported="false" android:label="Grafikler" />
+        <activity android:name=".ChartsActivity" android:exported="false" android:label="Ölçümlerim" />
+        <activity android:name=".MetricActivity" android:exported="false" />
+        <activity android:name=".BpResultActivity" android:exported="false" android:label="Tansiyon sonucu" />
 
         <service
             android:name=".WatchService"

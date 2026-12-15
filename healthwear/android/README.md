@@ -69,3 +69,13 @@ HealthWear'ı durdurun (saat aynı anda tek uygulamaya bağlanır), WatchLink'i 
 - Yeni grafikler: son gecenin uyku evreleri (hipnogram), günlük nabız aralığı (en düşük–en yüksek, ortalama),
   vücut ısısı, HRV, solunum. Tansiyonda 120/80 referans çizgileri.
 - Gerçek cihazda henüz görülmedi.
+
+## v0.11 — iHealth benzeri bilgi düzeni
+- **Ölçümlerim** (pano): Son / Hafta / Ay / Yıl seçici; her kartta başlık, sağda büyük son değer ve birimi, son ölçüm
+  zamanı, aralığın en düşük–en yüksek özeti ve küçük grafik. Karta dokununca ayrıntı açılır.
+- Tansiyon grafiği: her ölçüm bir sütun; dolu nokta sistolik, içi boş nokta diyastolik, arası ölçümün sınıf renginde
+  kesikli çizgi; günler açık/koyu şeritle ayrılır; altta saat ve tarih.
+- **Ayrıntı ekranı**: büyük grafik (dokununca değer) ve günlere ayrılmış liste (solda sınıf renkli çubuk, saat, büyük değerler).
+  Ay/Yıl görünümünde sürekli ölçümler günlük en düşük/ortalama/en yüksek olarak listelenir. Uykuda geceye dokununca evreleri gösterilir.
+- **Tansiyon sonucu**: SİS/DİA/nabız büyük yazı, sınıf (ESH/ISH – WHO-ISH 1999 eşikleri) ve sınıf çizelgesinde ölçümün yeri.
+- Ekranlar Robolectric ile örnek veriyle çizilip kontrol edildi; gerçek veriyle cihazda henüz görülmedi.

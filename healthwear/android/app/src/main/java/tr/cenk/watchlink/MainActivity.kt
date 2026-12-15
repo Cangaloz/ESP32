@@ -168,7 +168,7 @@ class MainActivity : Activity(), WatchClient.Listener {
             needsReady = true,
         )
         row(
-            "Grafikler" to { startActivity(Intent(this, ChartsActivity::class.java)) },
+            "Ölçümlerim" to { startActivity(Intent(this, ChartsActivity::class.java)) },
             "Ayarlar" to { startActivity(Intent(this, SettingsActivity::class.java)) },
             "Health Connect" to { connectHealth() },
         )
