@@ -58,3 +58,14 @@ HealthWear'ı durdurun (saat aynı anda tek uygulamaya bağlanır), WatchLink'i 
 - Alarm komutu (0x0101) bu saatte "desteklenmeyen anahtar" (FC) döndü. HealthWear alarm menüsünü yalnızca özellik
   listesindeki alarm sayısı (0x0201 bayt 2) 0'dan büyükse gösteriyor. WatchLink artık bu listeye göre alarm,
   hareketsizlik (bayt 6 bit 7), rahatsız etmeyin (bayt 6 bit 1) ve bilek kaldırma (bayt 6 bit 0) bölümlerini gizler.
+
+## v0.10 — ikon ve ayrıntılı grafikler
+- Uygulama ikonu (uyarlanabilir ikon): uygulama listesinde "WatchLink" olarak görünür. Önceki sürümde sistemin
+  Bluetooth durum simgesi kullanılmıştı, bu yüzden ikon görünmüyordu.
+- Grafikler kartlara ayrıldı: her kartta başlık, birim/açıklama, renk açıklaması, grafik ve özet var.
+- Grafiğe dokununca (veya parmağı kaydırınca) o noktanın değeri ve saati üstte gösterilir.
+- Eksenler okunaklı adımlarla (1/2/2,5/5 × 10ⁿ) çizilir; kenardaki saat etiketleri kesilmez;
+  veri olmayan uzun aralıklar çizgiyle birleştirilmez.
+- Yeni grafikler: son gecenin uyku evreleri (hipnogram), günlük nabız aralığı (en düşük–en yüksek, ortalama),
+  vücut ısısı, HRV, solunum. Tansiyonda 120/80 referans çizgileri.
+- Gerçek cihazda henüz görülmedi.
