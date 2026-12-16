@@ -49,7 +49,7 @@ class MetricActivity : Activity() {
         if (metric == Metric.HEART || metric == Metric.SPO2 || metric == Metric.TEMP || metric == Metric.HRV || metric == Metric.RESP || metric == Metric.SUGAR)
             if (span == Span.AY || span == Span.YIL) card.addView(note("Her gün için en düşük (içi boş) ve en yüksek (dolu) değer."))
         if (metric == Metric.HRV) card.addView(note("Saatin bildirdiği değer; birimi doğrulanmadı."))
-        if (metric == Metric.SUGAR) card.addView(note("Saatin gönderdiği ham sayı. Birimi (mg/dL, mmol/L ya da başka bir ölçek) doğrulanmadı; tıbbi değer olarak kullanmayın."))
+        if (metric == Metric.SUGAR) card.addView(note("Saat kan almadan, ışık sensörüyle tahmin eder; doğruluğu bilinmiyor. Değer mg/dL'dir (mmol/L × 18). Glukometre ölçümünün yerine kullanmayın."))
         if (metric == Metric.BP) card.addView(note("Saat tansiyonu manşon dışında otomatik olarak da ölçüyor; listede her ölçümün türü yazar."))
         root.addView(card, lp())
 

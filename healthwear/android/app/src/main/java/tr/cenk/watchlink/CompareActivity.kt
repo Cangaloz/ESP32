@@ -40,7 +40,7 @@ class CompareActivity : Activity() {
 
     private val choices = listOf(
         Metric.BP to "Tansiyon", Metric.HEART to "Nabız", Metric.SPO2 to "Oksijen", Metric.SLEEP to "Uyku evresi",
-        Metric.TEMP to "Isı", Metric.HRV to "HRV", Metric.RESP to "Solunum", Metric.STEPS to "Adım", Metric.SUGAR to "Şeker (ham)",
+        Metric.TEMP to "Isı", Metric.HRV to "HRV", Metric.RESP to "Solunum", Metric.STEPS to "Adım", Metric.SUGAR to "Şeker",
     )
     private var selected = mutableListOf<Metric>()
     private var day = Stats.dayStart(System.currentTimeMillis())
@@ -204,7 +204,7 @@ class CompareActivity : Activity() {
                 val v = Vitals(this, store)
                 val title = when (m) {
                     Metric.HEART -> "Nabız (atım/dk)"; Metric.SPO2 -> "Oksijen (% SpO2)"; Metric.TEMP -> "Vücut ısısı (°C, bilek)"
-                    Metric.HRV -> "HRV"; Metric.RESP -> "Solunum (nefes/dk)"; Metric.SUGAR -> "Kan şekeri (ham, birim bilinmiyor)"; else -> m.title
+                    Metric.HRV -> "HRV"; Metric.RESP -> "Solunum (nefes/dk)"; Metric.SUGAR -> "Kan şekeri (mg/dL, tahmini)"; else -> m.title
                 }
                 CompareView.Lane.Line(m, title, m.color, v.values(m, from).filter { it.first <= to }, gapMs, tol) { x -> v.fmt(m, x) }
             }
@@ -243,7 +243,7 @@ class CompareActivity : Activity() {
 
     private fun shortName(m: Metric) = when (m) {
         Metric.BP -> "Tansiyon"; Metric.HEART -> "Nabız"; Metric.SPO2 -> "Oksijen"; Metric.SLEEP -> "Uyku"; Metric.TEMP -> "Isı"
-        Metric.HRV -> "HRV"; Metric.RESP -> "Solunum"; Metric.STEPS -> "Adım"; Metric.SUGAR -> "Şeker (ham)"
+        Metric.HRV -> "HRV"; Metric.RESP -> "Solunum"; Metric.STEPS -> "Adım"; Metric.SUGAR -> "Şeker"
     }
 
     private fun laneColor(l: CompareView.Lane) = if (l is CompareView.Lane.Bp) 0xFF93C5FD.toInt() else when (l.metric) {
@@ -331,7 +331,7 @@ class CompareActivity : Activity() {
             }
         }
         if (lanes.any { it is CompareView.Lane.Bp }) c.addView(note("Tansiyonda halkalı nokta manşonla ölçümdür; diğerleri saatin otomatik ölçümüdür."))
-        if (lanes.any { it.metric == Metric.SUGAR }) c.addView(note("Kan şekeri saatin gönderdiği ham sayıdır; birimi doğrulanmadı."))
+        if (lanes.any { it.metric == Metric.SUGAR }) c.addView(note("Kan şekeri saatin kan almadan yaptığı tahmindir (mg/dL); doğruluğu bilinmiyor."))
         return if (any) c else null
     }
 

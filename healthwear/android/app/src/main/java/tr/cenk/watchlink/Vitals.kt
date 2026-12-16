@@ -32,8 +32,18 @@ enum class Metric(val title: String, val unit: String, val color: Int) {
     TEMP("Vücut ısısı", "°C (bilek)", 0xFFEA580C.toInt()),
     HRV("Kalp atış değişkenliği", "HRV", 0xFF7C3AED.toInt()),
     RESP("Solunum", "nefes/dk", 0xFF475569.toInt()),
-    /** Saatin gönderdiği ham değer; birimi ve ölçeği doğrulanmadı. */
-    SUGAR("Kan şekeri (ham)", "ham değer", 0xFFB45309.toInt()),
+    /**
+     * Saatin tahmini (kan alınmadan). Saat mmol/L × 10 gönderir; HealthWear de böyle çevirir
+     * (HomeFragment: /10 mmol/L, ×18/10 mg/dL) ve yalnızca 11–333 aralığını gösterir.
+     */
+    SUGAR("Kan şekeri (tahmini)", "mg/dL", 0xFFB45309.toInt()),
+}
+
+/** Kan şekeri: saatin ham sayısı mmol/L × 10'dur. mg/dL için 18 ile çarpılır (HealthWear ile aynı). */
+object Sugar {
+    fun valid(raw: Int) = raw in 11..333
+    fun mgdl(raw: Int) = raw * 1.8f
+    fun mmol(raw: Int) = raw / 10f
 }
 
 /** Tansiyon sınıfları: ESH/ISH (WHO-ISH 1999) muayenehane eşikleri; iki değerden yüksek olanın sınıfı alınır. */
@@ -94,7 +104,7 @@ class Vitals(private val ctx: Context, private val store: SampleStore) {
         Metric.TEMP -> store.since(H.TEMP, from).filter { it.a in 30..43 }.map { it.time to tempOf(it) }
         Metric.HRV -> store.since(H.HRV, from).filter { it.a > 0 }.map { it.time to it.a.toFloat() }
         Metric.RESP -> store.since(H.RESP, from).filter { it.a in 4..60 }.map { it.time to it.a.toFloat() }
-        Metric.SUGAR -> store.since(H.SUGAR, from).filter { it.a > 0 }.map { it.time to it.a.toFloat() }
+        Metric.SUGAR -> store.since(H.SUGAR, from).filter { Sugar.valid(it.a) }.map { it.time to Sugar.mgdl(it.a) }
         else -> emptyList()
     }
 
@@ -123,7 +133,7 @@ class Vitals(private val ctx: Context, private val store: SampleStore) {
         Metric.TEMP -> store.latest(H.TEMP).isNotEmpty()
         Metric.HRV -> store.latest(H.HRV).isNotEmpty()
         Metric.RESP -> store.latest(H.RESP).isNotEmpty()
-        Metric.SUGAR -> store.latest(H.SUGAR).isNotEmpty()
+        Metric.SUGAR -> store.since(H.SUGAR, 0).any { Sugar.valid(it.a) }
     }
 
     private fun lastText(t: Long): String {

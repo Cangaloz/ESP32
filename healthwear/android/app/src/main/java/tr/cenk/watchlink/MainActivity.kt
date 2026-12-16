@@ -209,11 +209,11 @@ class MainActivity : Activity(), WatchClient.Listener {
     private fun simpleTile(m: Metric, v: Vitals): View = card().apply {
         val h = v.header(m, Span.SON)
         addView(titleRow(m))
-        val unit = when (m) { Metric.SPO2 -> "%"; Metric.TEMP -> "°C"; Metric.RESP -> "/dk"; Metric.SUGAR -> "ham"; Metric.HRV -> ""; else -> h.unit }
+        val unit = when (m) { Metric.SPO2 -> "%"; Metric.TEMP -> "°C"; Metric.RESP -> "/dk"; Metric.SUGAR -> "mg/dL"; Metric.HRV -> ""; else -> h.unit }
         val value = big(h.value, unit)
         addView(value)
         val s = sub(when {
-            m == Metric.SUGAR -> "birimi doğrulanmadı"
+            m == Metric.SUGAR -> "tahmini • " + h.sub.removePrefix("son ölçüm ")
             m == Metric.TEMP && h.sub.startsWith("son") -> "bilek • " + h.sub.removePrefix("son ölçüm ")
             else -> h.sub.removePrefix("son ölçüm ")
         })
