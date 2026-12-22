@@ -42,7 +42,10 @@ class MainActivity : Activity(), WatchClient.Listener {
     private var heartValue: TextView? = null
     private var heartSub: TextView? = null
     private var syncPill: TextView? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var syncing = false
+    /** Senkronu kullanıcı düğmeyle mi başlattı (bitince mesaj gösterilir). */
+    private var manual = false
     private val syncReset = Runnable { syncing = false; refreshStatus() }
     private val gap by lazy { Ui.dp(this, 10) }
 
@@ -59,6 +62,17 @@ class MainActivity : Activity(), WatchClient.Listener {
         WatchBus.screenStarted()
         render()
         if (WatchActions.hasPermissions(this) && WatchActions.mac(this) != null) WatchActions.startWatch(this)
+        autoSync()
+    }
+
+    /**
+     * Uygulama açılınca, saat zaten bağlıysa ve son senkron 5 dakikadan eskiyse kendiliğinden senkronlar.
+     * Bağlantı yeni kuruluyorsa WatchClient bağlanınca zaten senkronlar.
+     */
+    private fun autoSync() {
+        if (syncing || WatchBus.client?.isReady != true) return
+        if (System.currentTimeMillis() - prefs.getLong("last_sync", 0L) < AUTO_SYNC_MIN_AGE_MS) return
+        beginSync(manual = false)
     }
 
     override fun onStop() {
@@ -146,11 +160,16 @@ class MainActivity : Activity(), WatchClient.Listener {
     private fun startSync() {
         if (syncing) return WatchActions.toast(this, "Senkron sürüyor…")
         if (WatchBus.client?.isReady != true) return WatchActions.toast(this, "Saat bağlı değil")
+        beginSync(manual = true)
+    }
+
+    private fun beginSync(manual: Boolean) {
+        this.manual = manual
         syncing = true
         refreshStatus()
         WatchActions.sync(this)
-        statusText?.removeCallbacks(syncReset)
-        statusText?.postDelayed(syncReset, 120_000)
+        handler.removeCallbacks(syncReset)
+        handler.postDelayed(syncReset, 120_000)
     }
 
     private fun refreshStatus() {
@@ -275,7 +294,15 @@ class MainActivity : Activity(), WatchClient.Listener {
 
     // ---- WatchClient.Listener (servisten, ana thread) ----
 
-    override fun onStatus(text: String) = refreshStatus()
+    override fun onStatus(text: String) {
+        // Bağlanınca servis kendisi senkronlar; o sırada da "Senkronize ediliyor…" görünsün.
+        if (text.startsWith("Senkronize") && !syncing) {
+            syncing = true; manual = false
+            handler.removeCallbacks(syncReset)
+            handler.postDelayed(syncReset, 120_000)
+        }
+        refreshStatus()
+    }
     override fun onReady() = refreshStatus()
     override fun onLog(text: String) = Unit
 
@@ -284,9 +311,9 @@ class MainActivity : Activity(), WatchClient.Listener {
     }
 
     override fun onSyncDone(results: Map<YcProtocol.History, List<YcProtocol.Sample>>) {
-        val mine = syncing
-        syncing = false
-        statusText?.removeCallbacks(syncReset)
+        val mine = syncing && manual
+        syncing = false; manual = false
+        handler.removeCallbacks(syncReset)
         render()
         if (mine) WatchActions.toast(this, "Senkron tamamlandı: ${results.values.sumOf { it.size }} kayıt")
     }
@@ -298,5 +325,9 @@ class MainActivity : Activity(), WatchClient.Listener {
             setSpan(ForegroundColorSpan(Ui.MUTED), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         heartSub?.text = "şimdi (canlı)"
+    }
+
+    private companion object {
+        const val AUTO_SYNC_MIN_AGE_MS = 5 * 60_000L
     }
 }
